@@ -52,7 +52,7 @@ Para ver el estado: recorre una fase y cuenta casillas abiertas. Para ver a qui�
 
 | Entrega | Lista en el repo | Fecha oficial |
 | --- | --- | --- |
-| Fase 1, Ray (15 %) | sábado 28 de noviembre de 2026 | martes 1 de diciembre de 2026 |
+| Fase 1, Ray (15 %) | domingo 30 de noviembre de 2026 | martes 1 de diciembre de 2026 |
 | Fase 2, diseño nativo (50 %) | viernes 25 de diciembre de 2026 | viernes 1 de enero de 2027 |
 | Fase 3, campaña e informe (35 %) | miércoles 30 de diciembre de 2026 | viernes 1 de enero de 2027 |
 | TLS, plus del README | viernes 1 de enero de 2027, solo si el 30 quedó verde | viernes 1 de enero de 2027 |
@@ -64,9 +64,9 @@ El issue de la conferencia lo redactan Rubén y Samy. El texto está en la tarea
 
 ## Fase 1 — Prototipo Ray
 
-Lista interna: **28 de noviembre**. El 29 y el 30 solo corrigen defectos de esta lista. El 1 de diciembre se publica el issue.
+Lista interna: **30 de noviembre**. Los diez comportamientos siguen cerrados desde el 20. El 26 y el 27 se construye la interfaz y se redacta el informe. El 28 se prueba la interfaz a mano. El 29 y el 30 corrigen defectos de toda la lista, interfaz e informe incluidos. El 1 de diciembre se publica el issue.
 
-Corrida objetivo: un origen, dos bordes y un cliente, en varios procesos.
+Corrida objetivo: un origen, dos bordes y un cliente, en varios procesos. La interfaz es otra corrida, manual, con ese mismo origen y esos dos bordes: publicar archivos, ver la caché y pedir como cliente.
 
 ### Rubén
 
@@ -81,6 +81,7 @@ Corrida objetivo: un origen, dos bordes y un cliente, en varios procesos.
 - [x] **F1-R09** Provoca la partición del experimento y deja la evidencia en `logs/`. Samy redacta la ficha. (plan 25–26 nov) Corrida de Rubén el 19 nov: `P20_TTL=3 P20_STALE_LIMIT=4 python3 -m fase1.escenarios obsoleto`. En `logs/borde-1.log` quedan `particion estado=cortada`, `hit` fresca, `sirve_obsoleta` con `edad_segundos=1`, `rechaza causa=supera_limite` con `edad_segundos=6` y, al reparar, `revalida renovo=si` y `hit`. El pedido que rechaza `borde-1` lo resuelve `borde-2` (`pedido=010bd0`). La ficha es `docs/experimento-fase1.md`.
 - [x] **F1-R10** `docs/salida-fase1.md`: las cinco respuestas de la compuerta (qué problema resuelve, qué comportamiento tiene que sobrevivir al rediseño, qué hace el código, qué hace Ray, qué semántica de fallo se observó). Samy revisa. (plan 27 nov) Escrito el 19 nov a partir de la corrida de F1-R09. Revisado por Samy el 20 nov: fiel al código. Dos notas para Rubén: «Qué hace Ray» y «Qué sobrevive» dicen que la fase 2 va por `enviar`/`recibir` sobre TCP, y la decisión del 20 nov dice HTTP (alinear README, tablero y este documento); en la tabla de la corrida, en `010bd0`, decir que `borde-1` no borra la copia, que es lo que permite el `revalida renovo=si` del pedido siguiente.
 - [ ] **F1-R11** Revisa el diagrama y el mapa de Samy, y se los explica en voz alta. (plan 27 nov)
+- [ ] **F1-R12** Pantalla del origen en `fase1/interfaz.py`. Lista los archivos de `contenido/`. Permite agregar, modificar y eliminar. Después de cada operación el origen vuelve a leer el disco y deja la versión al día (hash). Modificar o eliminar llaman a `invalidar`: el borde que tenía copia la marca y deja de servirla; el pedido siguiente baja la versión nueva o recibe `file_doesnt_exist`. Agregar no avisa, porque ningún borde tiene esa copia: entra en un borde cuando un cliente la pide. La página no escribe el historial por su cuenta. Sin framework ni dependencia nueva. Samy revisa. (plan 26–27 nov)
 
 ### Samy
 
@@ -96,6 +97,8 @@ Corrida objetivo: un origen, dos bordes y un cliente, en varios procesos.
 - [~] **F1-S10** `docs/experimento-fase1.md`: escenario, predicción y qué se observó en la partición (una copia dentro del límite y otra fuera). Rubén revisa. (plan 25–26 nov; hecho el 19 nov) Ficha escrita con la predicción, los logs de la corrida del 19 nov (`P20_TTL=3 P20_STALE_LIMIT=4`, escenario `obsoleto`) y la corrida con copia invalidada. Falta la revisión de Rubén.
 - [~] **F1-S11** `docs/mapa-ray.md`: para cada requisito, qué lo resuelve hoy Ray y qué habría que hacer explícito después. Cubre ejecución remota, estado, fallo y observabilidad. Rubén revisa. (plan 25–26 nov; hecho el 19 nov) Tabla de llamadas a Ray, tabla por requisito y lista de lo que Ray decide por nosotros. Falta la revisión de Rubén.
 - [x] **F1-S12** Revisa el contrato, el registro y las decisiones de Rubén, y se los explica en voz alta. (plan 27 nov; hecho el 19–20 nov) Las 17 decisiones de Rubén llevan «Revisa: Samy» con observaciones en `docs/decisiones.md`; el contrato y `registrar` se revisaron con ellas (R02, R03 en `[x]`). Las explicaciones en voz alta quedan para la sesión del 27 con el checklist.
+- [ ] **F1-S13** La misma interfaz muestra la caché de cada borde. Por cada copia: recurso, versión y estado (fresca, obsoleta o invalidada), leídos de `estado()`. Es una lectura: no es un pedido y no baja nada del origen. Rubén revisa. (plan 26–27 nov)
+- [ ] **F1-S14** Cliente simulado en la misma interfaz. Se elige un borde y un recurso y se pide. El pedido pasa por el cliente que ya existe (`pedido_id`, `solicitud`, `respuesta`). Si ese borde no responde, el selector usa el otro. El resultado (`hit`, `miss`, `sirve_obsoleta`, `rechaza` o `file_doesnt_exist`) se ve en la página y queda en `logs/`. El cliente simulado no escribe en el origen. Rubén revisa. (plan 27–28 nov)
 
 ### Los dos
 
@@ -106,7 +109,9 @@ Corrida objetivo: un origen, dos bordes y un cliente, en varios procesos.
 - [x] **F1-J05** Los resultados del cliente existen: `hit`, `miss`, `sirve_obsoleta`, `rechaza`, `file_doesnt_exist`. (plan 23–24 nov) El checklist comprueba los cinco en `logs/cliente.log` (20 nov, pasa).
 - [x] **F1-J06** Checklist juntos. Los diez comportamientos de abajo corren en una corrida repetible. Si algo falla, se anota aquí y se corrige el 29 o el 30. (plan 28 nov; cerrado el 20 nov) `python3 -m fase1.checklist` (unos 40 s) corre arranque + siete escenarios y comprueba los diez en `logs/`; el 20 nov pasaron los diez y los cinco resultados, y las casillas de abajo se marcaron con esa corrida. Rubén lo corre por su lado y, si algo le falla, lo anota aquí.
 - [x] **F1-J07** Texto del issue escrito en local, sin publicarlo. (plan 29–30 nov; escrito el 20 nov) El texto completo, con nombres y grupos, está en `docs/issue-fase1.md`.
-- [ ] **F1-J08** El repositorio se abre sin cuenta. Publican el issue en [matcom/distributed-systems-2026](https://github.com/matcom/distributed-systems-2026). (plan 1 dic)
+- [ ] **F1-J08** El repositorio se abre sin cuenta. Publican el issue en [matcom/distributed-systems-2026](https://github.com/matcom/distributed-systems-2026). Antes, `main` incluye la interfaz (F1-R12, F1-S13, F1-S14, F1-J09) y `docs/informe-fase1.md`. (plan 1 dic)
+- [ ] **F1-J09** La interfaz arranca con el prototipo: un origen, dos bordes y la página (`python3 -m fase1.interfaz`). Corrida manual: agregar un archivo y pedirlo a un borde (`miss` y `guarda`); modificarlo y ver que el borde deja de servir la copia vieja y el pedido siguiente trae la versión nueva; eliminarlo y ver que el borde ya no la sirve. Rubén escribe la parte del origen; Samy, la de los bordes y la del cliente simulado. Quien escriba código actualiza `docs/codigo.md` ese día y, si hay decisión, `docs/decisiones.md`. (plan 28 nov)
+- [ ] **F1-J10** `docs/informe-fase1.md`. Responde, en el propio texto, las cinco preguntas de la compuerta: qué problema resuelve, qué comportamiento tiene que sobrevivir al rediseño, qué hace el código, qué hace Ray, qué semántica de fallo se observó. Incluye un esquema de la arquitectura de esta fase: origen, bordes, cliente e interfaz, y quién habla con quién (publicar solo con el origen; el cliente solo con un borde; la vista de caché lee `estado()`). Rubén redacta las cinco respuestas, a partir de `docs/salida-fase1.md`. Samy redacta el esquema, a partir de `docs/diagrama.md`, y añade la interfaz. Los dos lo leen. (plan 28–30 nov)
 
 Texto del issue, y nada más alrededor que haga falta para que se entienda:
 
@@ -139,10 +144,11 @@ Marcados el 20 nov con `python3 -m fase1.checklist` (`P20_TTL=3 P20_STALE_LIMIT=
 
 ### Cierre de la fase 1
 
-La fase queda lista cuando F1-R01–R11, F1-S01–S12, F1-J01–J08 y los diez comportamientos están en `[x]`.
+La fase queda lista cuando F1-R01–R12, F1-S01–S14, F1-J01–J10 y los diez comportamientos están en `[x]`.
 
 - Samy puede explicar el origen y el registro.
 - Rubén puede explicar el borde, el selector y la regla de obsoleto.
+- Los dos pueden mostrar, en la interfaz, un cambio en el origen y el pedido de un cliente a un borde.
 
 ---
 
@@ -156,7 +162,7 @@ El mismo contrato de `docs/contrato.md`, en procesos separados, sin memoria comp
 
 Los dos canales son HTTP, con la biblioteca del lenguaje. La lógica de caché no interpreta HTTP ni abre el socket.
 
-El navegador del lector abre `http://<direccion-del-borde>/<recurso>` y recibe el archivo. El borde anota el pedido: ese navegador no escribe `logs/`. Cabeceras llevan `resultado`, versión y `pedido_id`. Si el borde no tiene copia usable, le hace `GET /<recurso>` al origen. Para revalidar, el `GET` lleva la versión local; si coincide, el origen responde sin cuerpo.
+La página local de la fase 1 (F1-R12, F1-S13, F1-S14) no pasa a esta fase. El navegador del lector abre `http://<direccion-del-borde>/<recurso>` y recibe el archivo. El borde anota el pedido: ese navegador no escribe `logs/`. Cabeceras llevan `resultado`, versión y `pedido_id`. Si el borde no tiene copia usable, le hace `GET /<recurso>` al origen. Para revalidar, el `GET` lleva la versión local; si coincide, el origen responde sin cuerpo.
 
 Quien publica no pasa por la caché. Habla solo con el origen: `PUT /<recurso>` crea o reemplaza, `DELETE /<recurso>` borra. El borde no acepta `PUT` ni `DELETE`. Tras un `PUT` o un `DELETE` el origen sube la versión e invalida a los bordes. El cifrado previsto, si entra, es el canal borde↔origen. El navegador del lector y el de quien publica permanecen en claro. No se usa un proxy ni una caché externa.
 
