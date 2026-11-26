@@ -5,7 +5,7 @@ Un fallo provocado, con la predicción escrita antes de correrlo y la evidencia 
 ## Escenario
 
 - Un origen, dos bordes (`borde-1` preferido, `borde-2`) y un cliente, en cuatro procesos Ray.
-- Configuración de la corrida: `TTL = 3 s`, `STALE_LIMIT = 4 s`, `timeout = 2 s`, capacidad 2, LRU. Son los valores provisionales acortados con variables de entorno para no esperar 30 y 60 segundos; la regla es la misma.
+- Configuración de la corrida: `TTL = 3 s`, `STALE_LIMIT = 4 s`, `timeout = 2 s`, capacidad 2, LRU. Son el TTL y el `STALE_LIMIT` de la configuración acortados con variables de entorno para no esperar 30 y 60 segundos; la regla es la misma.
 - El fallo: se corta el camino `borde-1 → origen` con `particion(True)` en `borde-1`. El camino `cliente → borde-1` sigue abierto, y `borde-2` sigue viendo al origen. Es la figura del README §9: el borde conserva una versión y el cliente le sigue llegando.
 
 ```text
@@ -123,7 +123,7 @@ La política de contenido obsoleto queda definida y comprobada: cota de tiempo s
 
 ## Qué queda sin saber
 
-- Cuál debe ser el valor definitivo de `STALE_LIMIT` para la entrega. El experimento muestra las dos ramas con 4 s; el número final se decide con Rubén al cerrar la fase 1 (sigue en 60 s provisionales).
+- El experimento muestra las dos ramas con 4 s. El valor de la fase 1 quedó en 60 s el 26 nov.
 - Qué pasa con un origen lento pero vivo (un `timeout` de verdad, no simulado). No hay escenario; es la ficha F3-R03.
 - Si `borde-2` hubiera tenido una copia fresca durante la partición de `borde-1`, el pedido 3 habría servido igualmente la obsoleta de `borde-1` sin preguntar a `borde-2`: es la consecuencia aceptada del orden fijo del selector (decisión del 19 nov). No se midió.
 - La partición es un interruptor del actor, no un corte de red. Lo que no se observa aquí es la latencia de un timeout real de 2 s: con el interruptor la respuesta «no responde» es inmediata.

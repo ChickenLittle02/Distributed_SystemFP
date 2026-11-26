@@ -14,8 +14,7 @@ python3 -m fase1.checklist             # los diez comportamientos comprobados en
 ```
 
 Cada nodo deja su historial en `logs/<nodo>.log` con el formato de [Registro de operaciones](#registro-de-operaciones);
-`grep "pedido=<id>" logs/*.log` reconstruye un pedido. Los valores provisionales (TTL 30 s, `STALE_LIMIT` 60 s) se
-acortan con `P20_TTL=3 P20_STALE_LIMIT=4` para no esperar.
+`grep "pedido=<id>" logs/*.log` reconstruye un pedido. El TTL provisional es 30 s y `STALE_LIMIT` es 60 s. Una corrida corta los acorta con `P20_TTL=3 P20_STALE_LIMIT=4`.
 
 Dónde está cada cosa: el tablero de tareas es [schedule.md](schedule.md); lo visible desde fuera,
 [docs/contrato.md](docs/contrato.md); los procesos y qué pone Ray, [docs/diagrama.md](docs/diagrama.md) y

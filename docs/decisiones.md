@@ -7,7 +7,7 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Decisión: `STALE_LIMIT = 60` segundos (1 minuto) mientras se desarrolla y se prueba el prototipo.
 - Alternativas consideradas: 10 minutos, que es el ejemplo del README; dejar el número sin fijar hasta el experimento de partición.
 - Por qué esta: con 10 minutos hay que esperar demasiado para ver, en una corrida local, una copia servida dentro del límite y otra rechazada por encima. Un minuto basta para distinguir las dos ramas.
-- Qué no resuelve: no es el valor de la entrega ni de la defensa. Es provisional para poder ejecutar el programa sin esa espera. El número definitivo se vuelve a decidir al cerrar la regla de obsoleto y el experimento de partición.
+- Qué no resuelve: en esta fecha no era el valor de la entrega. El 26 nov Rubén lo confirma: 60 s es el `STALE_LIMIT` de la fase 1. Las corridas cortas siguen pudiendo usar `P20_STALE_LIMIT=4`.
 - Dónde está en el código: todavía no hay código. Cuando existan el origen y el borde, el valor sale de la configuración y la regla lo lee de ahí.
 - Implementa: Rubén
 - Revisa: Samy (19 nov). Observaciones de la revisión: el valor ya está en el código, `fase1/config.py` (`stale_limit_segundos`, cambiable con `P20_STALE_LIMIT`). Con TTL 30 s, una copia sigue siendo servible hasta 90 s después de guardada si el origen calla (30 fresca + 60 obsoleta). El tiempo es la única cota que el borde puede medir solo: no puede saber cuántas versiones lleva de atraso justo cuando el origen no contesta.
@@ -241,10 +241,10 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Decisión: el borde llama al origen con `ray.wait(timeout=timeout_segundos)` (2 s en la configuración). «No responde» es una de tres cosas, cada una con su línea en el historial: la llamada no volvió a tiempo (`timeout destino=origen`), el actor del origen murió (`nodo_caido destino=origen`, por `RayActorError`), o la partición simulada está activa (`timeout destino=origen causa=particion`). En los tres casos el borde anota `origen_no_responde recurso=… edad_segundos=… stale_limit=…` y aplica la regla: sin copia → `rechaza causa=no_esta`; copia invalidada → `rechaza causa=invalidada`; copia obsoleta con `edad_segundos <= STALE_LIMIT` → `sirve_obsoleta`; si la supera → `rechaza causa=supera_limite`. La edad es el tiempo desde `expira_en`, no desde que se guardó. La copia que supera el límite no se borra. El borde no reintenta la llamada: si el origen vuelve, el siguiente pedido lo nota solo.
 - Alternativas consideradas: esperar sin límite (lo que hacía el código hasta hoy: el pedido se bloquea y el cliente también); reintentar una o dos veces antes de dar por perdido al origen; un timeout distinto para el cliente→borde y el borde→origen; medir la edad desde que se guardó la copia.
 - Por qué esta: el README (§9, §10) pide una condición explícita, y el tablero pide dejar escrito «qué se considera el origen no responde». Un solo número (`timeout_segundos`) para las dos llamadas es lo más corto de explicar y de cambiar. Sin reintento, porque el reintento sería una segunda espera de 2 s y la decisión de qué hacer con la copia ya la toma la regla; el README dice que la edad y el límite se escriben como datos de la línea, y así quedan. Medir desde `expira_en` es lo que fija el contrato («`STALE_LIMIT` mide cuánto tiempo lleva obsoleta»).
-- Qué no resuelve: la partición es un interruptor local (`particion(True)`), no un corte de red: Ray entregaría la llamada si la hiciéramos. Es la forma reproducible de provocar el experimento en la fase 1; en la fase 2 se corta con la red. `timeout` de verdad (origen lento, no muerto ni partido) no tiene escenario: haría falta un origen que tarde, y eso es la ficha F3-R03. El valor de `STALE_LIMIT` sigue siendo el provisional de 60 s; el experimento corre con `P20_STALE_LIMIT=4` para no esperar.
+- Qué no resuelve: la partición es un interruptor local (`particion(True)`), no un corte de red: Ray entregaría la llamada si la hiciéramos. Es la forma reproducible de provocar el experimento en la fase 1; en la fase 2 se corta con la red. `timeout` de verdad (origen lento, no muerto ni partido) no tiene escenario: haría falta un origen que tarde, y eso es la ficha F3-R03. `STALE_LIMIT` de la fase 1 queda en 60 s (26 nov). Una corrida corta puede seguir usando `P20_STALE_LIMIT=4`.
 - Dónde está en el código: `fase1/borde.py` (`_hablar_con_origen`, `_sin_origen`, `particion`; `rechaza causa=invalidada` usa la marca `Copia.invalidada` de la entrada de Rubén «El aviso recibido marca la copia»), `fase1/config.py` (`timeout_segundos`, `stale_limit_segundos`). Escenarios `obsoleto`, `invalidada` y `origen_caido` en `fase1/escenarios.py`. Ficha en `docs/experimento-fase1.md`.
 - Implementa: Samy
-- Revisa: Rubén (pendiente)
+- Revisa: Rubén (26 nov). Observaciones de la revisión: de acuerdo. `STALE_LIMIT` de la fase 1 queda en 60 s. Corrida `P20_TTL=3 P20_STALE_LIMIT=4`, escenario `obsoleto`: `e074f2` hit fresca con la partición cortada; `7900d4` `timeout causa=particion`, `origen_no_responde` y `sirve_obsoleta` con `edad_segundos=1`; `f460f2` `rechaza causa=supera_limite` con `edad_segundos=6`, la copia sigue en estado `obsoleta` y el cliente lo resuelve `borde-2`; al reparar, `11b774` `responde misma=si`, `revalida renovo=si` y `hit`. Corrida `P20_TTL=3` con el límite de 60: `baf5d8` (escenario `invalidada`) `rechaza causa=invalidada` en los dos bordes con `edad_segundos=0`, y el cliente anota `rechaza fuente=ninguna`; al reparar, `68abe1` baja la versión 2 (`revalida renovo=no bajo_otra=si`, `miss`). `e65925` (escenario `origen_caido`) anota `nodo_caido destino=origen` y `sirve_obsoleta` con `edad_segundos=1 stale_limit=60`. `rechaza causa=no_esta` no sale en estos tres escenarios. Un origen lento sigue en F3-R03.
 
 ### 2026-11-19 — Revalidación del lado borde: manda `version_local` solo si la copia expiró
 
@@ -254,7 +254,7 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Qué no resuelve: un origen que reinicie y vuelva a la versión 1 confirmará `misma=True` a una copia con versión 1 aunque el contenido fuera otro; es la limitación de la etiqueta en memoria (revisión de la decisión «Hash del contenido», para la fase 2).
 - Dónde está en el código: `fase1/borde.py` (`pedir`, paso 3; `_hablar_con_origen`; `_con_respuesta_del_origen`, ramas b y c). Escenario `ttl` en `fase1/escenarios.py`; `revalidar` prueba el lado origen.
 - Implementa: Samy
-- Revisa: Rubén (pendiente)
+- Revisa: Rubén (26 nov). Observaciones de la revisión: de acuerdo. El borde manda el número de versión, no el archivo. Corrida `P20_TTL=3` del 26 nov: `9af996` misma versión, `responde misma=si` sin bytes, `revalida renovo=si` y `hit`; `4d1384` el archivo cambió tras expirar, `responde version=2 misma=no`, `revalida renovo=no bajo_otra=si`, `guarda` y `miss`; `e131d8` copia invalidada y versión nueva, el origen responde sin `misma=` (no viajó `version_local`) y el cliente ve `miss`; `e02781` `invalidar` con el mismo contenido, la versión sigue en 1, `revalida renovo=no` sin `bajo_otra` y `miss`.
 
 ### 2026-11-20 — HTTP en los dos canales; publicar solo en el origen
 
@@ -265,3 +265,13 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Dónde está en el código: todavía no. Queda en el schedule: F2-S02, F2-S04, F2-S06, F2-S07, F2-R03 y F2-J10.
 - Implementa: Samy (HTTP del origen, `PUT` y `DELETE`) y Rubén (el `GET` del borde hacia el lector y hacia el origen)
 - Revisa: los dos, cuando el código exista
+
+### 2026-11-26 — `STALE_LIMIT` de la fase 1 queda en 60 segundos
+
+- Decisión: el valor de la fase 1 es `STALE_LIMIT = 60` segundos. Con el TTL de 30 s, una copia sigue siendo servible hasta 90 s después de guardada si el origen calla. Las pruebas que no quieren esperar usan `P20_STALE_LIMIT`; eso no cambia el valor de la configuración.
+- Alternativas consideradas: 10 minutos, el ejemplo del README; 4 s, el atajo de las corridas.
+- Por qué esta: 60 s ya está en `fase1/config.py` desde el 16 nov y alcanza para distinguir, junto con el TTL, una copia servible de una que ya no lo es. 10 minutos alarga cada prueba. 4 s solo sirve para no esperar en un escenario.
+- Qué no resuelve: un origen lento de verdad sigue sin escenario (F3-R03). La rama `rechaza causa=no_esta`, sin copia y con el origen en silencio, no la provocan `obsoleto`, `invalidada` ni `origen_caido`.
+- Dónde está en el código: `fase1/config.py`, `stale_limit_segundos`.
+- Implementa: Rubén
+- Revisa: Samy (pendiente)
