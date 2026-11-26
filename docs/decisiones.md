@@ -275,3 +275,13 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Dónde está en el código: `fase1/config.py`, `stale_limit_segundos`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+
+### 2026-11-26 — La pantalla del origen escribe el archivo y el origen lo lee
+
+- Decisión: `python3 -m fase1.interfaz` arranca el origen, los dos bordes y una página en `http://127.0.0.1:8765/`, con el servidor de la biblioteca estándar. La página lista `contenido/`. Agregar escribe el archivo y llama a `origen.refrescar`: el origen vuelve a leer el disco y deja la versión al día, sin avisar a los bordes. Modificar y eliminar escriben o borran el archivo y llaman a `origen.invalidar`, que vuelve a leer el disco, actualiza el hash y avisa. La página no llama a `registrar`.
+- Alternativas consideradas: que la página anote ella el historial; avisar también al agregar; usar un framework.
+- Por qué esta: un archivo nuevo no está en ningún borde, así que el aviso no tiene copia que marcar. Modificar y eliminar sí: el borde que la tenía deja de servirla. El historial de ese aviso ya lo escribe `invalidar`.
+- Qué no resuelve: la página no muestra la caché ni pide como cliente (F1-S13 y F1-S14). Un nombre con carpetas se rechaza.
+- Dónde está en el código: `fase1/interfaz.py`; `fase1/origen.py`, métodos `refrescar` y `listar`.
+- Implementa: Rubén
+- Revisa: Samy (pendiente)

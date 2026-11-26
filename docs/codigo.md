@@ -27,6 +27,7 @@ fase1/
   arrancar_sistema.py   Arranca origen, dos bordes y cliente; tres pedidos (miss, hit, file_doesnt_exist)
   escenarios.py         Escenarios ttl, lru, selector, invalidar, perdida, revalidar, obsoleto, invalidada, origen_caido
   checklist.py          Corrida repetible del checklist: los diez comportamientos comprobados en logs/ (F1-J06)
+  interfaz.py           Página local del origen: listar, agregar, modificar y eliminar (F1-R12)
 contenido/
   apunte.txt            Archivo de prueba que reparte el origen
   apunte-2.txt          Segundo archivo de prueba, para llenar el borde (F1-S06)
@@ -71,9 +72,9 @@ Formato de una línea (igual que el README):
 
 - Qué es: el actor Ray del origen, dueño de la versión de referencia.
 - Dónde: `fase1/origen.py`.
-- Qué hace: lee `contenido/`, lleva por cada recurso `(version, hash SHA-256)` en `_versiones`, y con `responder(pedido_id, recurso, version_local=None)` entrega los bytes y la versión o `file_doesnt_exist`. Si `version_local` coincide con la versión del disco, no manda bytes: `misma=si`. Si no coincide, manda el archivo y anota `misma=no`. Sin `version_local` el pedido es una bajada normal. Anota `responde` en el historial. Si el hash cambió desde la última vez, la versión sube en 1; si es la primera vez, empieza en 1. Solo acepta nombres de archivo simples (sin rutas ni `..`). El arranque le pasa los bordes con `anotar_bordes`. `invalidar(pedido_id, recurso)` vuelve a leer el disco, deja la versión de referencia al día y llama a `invalidar` de cada borde anotado. La línea `invalidar` lleva el recurso, la versión nueva y `bordes=` con los que contestaron, en orden. Un borde muerto no entra en esa lista.
+- Qué hace: lee `contenido/`, lleva por cada recurso `(version, hash SHA-256)` en `_versiones`, y con `responder(pedido_id, recurso, version_local=None)` entrega los bytes y la versión o `file_doesnt_exist`. Si `version_local` coincide con la versión del disco, no manda bytes: `misma=si`. Si no coincide, manda el archivo y anota `misma=no`. Sin `version_local` el pedido es una bajada normal. Anota `responde` en el historial. Si el hash cambió desde la última vez, la versión sube en 1; si es la primera vez, empieza en 1. Solo acepta nombres de archivo simples (sin rutas ni `..`). El arranque le pasa los bordes con `anotar_bordes`. `invalidar(pedido_id, recurso)` vuelve a leer el disco, deja la versión de referencia al día y llama a `invalidar` de cada borde anotado. `refrescar(recurso)` también vuelve a leer el disco y deja la versión al día, pero no avisa a los bordes ni anota historial: lo usa la página al agregar un archivo (F1-R12). `listar()` devuelve los nombres de `contenido/` y la versión ya leída, o ninguna si ese archivo todavía no se leyó. La línea `invalidar` lleva el recurso, la versión nueva y `bordes=` con los que contestaron, en orden. Un borde muerto no entra en esa lista.
 - Qué no hace: no es el borde (no hay hit/miss, TTL, `STALE_LIMIT` ni expulsión) y no borra las copias. La línea `invalidacion_perdida` la escribe el borde que no aplicó el aviso, no el origen. El aviso espera sin timeout. Un actor ya muerto no deja esa línea.
-- Tareas: F1-R01, F1-R04, F1-R05, F1-R06, F1-R08.
+- Tareas: F1-R01, F1-R04, F1-R05, F1-R06, F1-R08, F1-R12 (`refrescar` y `listar`).
 - Implementa: Rubén. Revisa: Samy (19 nov, R01–R05; R06 y R08 pendientes).
 
 ### Método `listo`
@@ -135,6 +136,24 @@ Historial cuando los dos bordes contestan y el archivo cambió:
 ```text
 origen pedido=inv-1 invalidar recurso=apunte-inv.txt version=2 bordes=borde-1,borde-2
 ```
+
+### Método `refrescar`
+
+| | |
+| --- | --- |
+| Entra | `recurso` |
+| Sale | Dict: `recurso`, `version` (o `None`) y `existe` |
+| Si el otro nodo no contesta | No aplica: no habla con nadie y no anota historial |
+
+Lo usa la página al agregar. El archivo ya está en disco; el origen lo lee y guarda la versión. No llama a los bordes.
+
+### Método `listar`
+
+| | |
+| --- | --- |
+| Entra | Nada |
+| Sale | Lista de `{recurso, version}` ordenada por nombre. `version` es `None` si ese archivo todavía no se leyó |
+| Si el otro nodo no contesta | No aplica: solo mira la carpeta y la memoria del origen |
 
 ## fase1/arrancar_origen.py
 
@@ -400,3 +419,11 @@ El segundo pedido deja solo dos líneas en el borde y el cliente; el origen no i
 - Qué hace: anota una línea `checklist pedido=arranque config cifrado=false ttl=… stale_limit=…` (`logs/checklist.log`), guarda el tamaño de cada log al empezar, corre los pasos, y después imprime una tabla `[x]`/`[ ]` por comportamiento con las líneas que lo prueban (o `FALTA nodo: /patrón/`). Para «`registrar` desde la primera operación» exige que la primera línea nueva de cada nodo sea `listo`. Al final imprime el recorrido de un pedido filtrado por `pedido_id` en los cuatro logs (F1-J02). Termina con código 1 si falta algo.
 - Qué no hace: no borra `logs/` ni decide nada del sistema; no prueba `timeout` real ni `origen_caido` (ese escenario existe aparte). No sustituye mirarlo juntos: es lo que se corre en esa sesión.
 - Tareas: F1-J06 (y evidencia para F1-J02, F1-J03, F1-J05). Implementa: Samy. Revisa: Rubén (pendiente).
+
+## fase1/interfaz.py
+
+- Qué es: la pantalla local del origen. Arranca el origen y los dos bordes, y abre una página para publicar archivos.
+- Dónde: `fase1/interfaz.py`. Se corre con `python3 -m fase1.interfaz` y queda en `http://127.0.0.1:8765/`.
+- Qué hace: lista los archivos de `contenido/`. Agregar escribe el archivo y llama a `refrescar`: el origen deja la versión al día y no avisa, porque ningún borde tiene esa copia. Modificar reemplaza el texto y llama a `invalidar`. Eliminar borra el archivo y también llama a `invalidar`: el borde que tenía copia la marca y deja de servirla. El pedido siguiente baja la versión nueva o recibe `file_doesnt_exist`. El servidor es el de la biblioteca estándar (`http.server`). No hay framework ni dependencia nueva.
+- Qué no hace: no llama a `registrar`. La línea `invalidar` la escribe el origen. No muestra la caché de los bordes ni un cliente simulado (F1-S13 y F1-S14). No acepta un nombre con carpetas.
+- Tareas: F1-R12. Implementa: Rubén. Revisa: Samy (pendiente).

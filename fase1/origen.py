@@ -32,7 +32,8 @@ class Origen:
 
     Entra (al crearlo): nada. Arranca sin estado en memoria; el disco es
     contenido/. Los bordes se anotan después, con anotar_bordes.
-    Sale: listo(), responder(...), anotar_bordes(...) e invalidar(...).
+    Sale: listo(), responder(...), anotar_bordes(...), invalidar(...),
+    refrescar(...) y listar().
     Si el otro nodo no contesta: en invalidar, el borde que no contesta
     no entra en la lista de avisados. La línea del aviso perdido es F1-R07.
     """
@@ -168,6 +169,46 @@ class Origen:
             "bordes": avisados,
             "resultado": "file_doesnt_exist" if version is None else "invalidar",
         }
+
+    def refrescar(self, recurso: str) -> Dict[str, Any]:
+        """Vuelve a leer el archivo y deja su versión al día. No avisa a los bordes.
+
+        Entra: el nombre del recurso (solo el nombre del archivo).
+        Sale: dict con recurso, version (None si no está o el nombre no es
+        seguro) y existe.
+        Si el otro nodo no contesta: no aplica; no habla con nadie.
+        No anota historial: agregar un archivo no es un aviso (F1-R12).
+        """
+        ruta = self._ruta_segura(recurso)
+        if ruta is None or not ruta.is_file():
+            return {"recurso": recurso, "version": None, "existe": False}
+        version, _contenido = self._version_y_bytes(recurso, ruta)
+        return {"recurso": recurso, "version": version, "existe": True}
+
+    def listar(self) -> List[Dict[str, Any]]:
+        """Lista los archivos de contenido/ y la versión que el origen ya leyó.
+
+        Entra: nada.
+        Sale: lista de {recurso, version}, ordenada por nombre. version es
+        None si ese archivo todavía no se leyó con refrescar, responder o
+        invalidar. No vuelve a calcular el hash y no avisa a los bordes.
+        Si el otro nodo no contesta: no aplica; solo lee el disco local.
+        """
+        if not _DIR_CONTENIDO.is_dir():
+            return []
+        archivos: List[Dict[str, Any]] = []
+        for ruta in sorted(_DIR_CONTENIDO.iterdir()):
+            if not ruta.is_file():
+                continue
+            nombre = ruta.name
+            if self._ruta_segura(nombre) is None:
+                continue
+            guardada = self._versiones.get(nombre)
+            archivos.append({
+                "recurso": nombre,
+                "version": guardada[0] if guardada else None,
+            })
+        return archivos
 
     def _ruta_segura(self, recurso: str) -> Optional[Path]:
         """Resuelve el recurso dentro de contenido/ sin salir de la carpeta.
