@@ -285,3 +285,13 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Dónde está en el código: `fase1/interfaz.py`; `fase1/origen.py`, métodos `refrescar` y `listar`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+
+### 2026-12-01 — La caché y el cliente simulado viven en la misma página
+
+- Decisión: la página del origen muestra debajo la caché de cada borde (lectura de `estado()`, al cargar la página) y un formulario de cliente simulado. Elegir un borde en el formulario elige un `Cliente` entre dos creados al arrancar, cada uno con ese borde primero en su orden; el selector sigue pasando al otro si ese no responde. La página no llama a `registrar`.
+- Alternativas consideradas: una página aparte para las cachés; refresco automático; darle a `Cliente.pedir` un parámetro para nombrar el borde.
+- Por qué esta: una sola página deja ver en el mismo sitio el cambio en el origen, el estado de las copias y el resultado del pedido. Recargar basta y no añade JavaScript. Un parámetro «borde» en `Cliente.pedir` rompería la decisión del 16 nov (el cliente nunca nombra el borde); crear un cliente por borde la respeta.
+- Qué no resuelve: la vista no se actualiza sola, así que una copia que expira mientras se mira no cambia hasta recargar. Los dos clientes comparten `logs/cliente.log` y cada uno recuerda por separado qué borde evitó.
+- Dónde está en el código: `fase1/interfaz.py` (`caches`, `pedir`, `arrancar`).
+- Implementa: Samy
+- Revisa: Rubén (pendiente)

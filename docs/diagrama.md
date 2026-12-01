@@ -71,3 +71,7 @@ actores y lanza el pedido. Ese script no es un nodo del sistema.
 La partición borde→origen es `particion(True)` en el borde (F1-S09): el camino cliente→borde sigue abierto y el borde trata al origen como «no responde» (`timeout causa=particion`). La ficha está en `docs/experimento-fase1.md`; el mapa de lo que pone Ray, en `docs/mapa-ray.md`.
 
 Un borde puede no aplicar la invalidación (`perder_avisos` en `fase1/borde.py`, F1-R07). La llamada de Ray llega, la copia vieja se queda y el borde anota `invalidacion_perdida`. El origen no lo incluye en `bordes=`.
+
+## La interfaz (F1-R12, F1-S13, F1-S14)
+
+`python3 -m fase1.interfaz` es un script del lado del usuario, como `arrancar_sistema.py`: no es un nodo. Crea el origen, los dos bordes y un cliente por borde, y sirve una página en `127.0.0.1:8765`. Publicar (agregar, modificar, eliminar) habla solo con el origen. La vista de caché lee `estado()` de cada borde. El cliente simulado habla solo con un `Cliente`, que habla con los bordes como siempre.

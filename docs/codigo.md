@@ -422,8 +422,10 @@ El segundo pedido deja solo dos líneas en el borde y el cliente; el origen no i
 
 ## fase1/interfaz.py
 
-- Qué es: la pantalla local del origen. Arranca el origen y los dos bordes, y abre una página para publicar archivos.
+- Qué es: la pantalla local del prototipo. Arranca el origen, los dos bordes y un cliente por borde, y abre una página para publicar archivos, ver la caché de cada borde y pedir como cliente.
 - Dónde: `fase1/interfaz.py`. Se corre con `python3 -m fase1.interfaz` y queda en `http://127.0.0.1:8765/`.
 - Qué hace: lista los archivos de `contenido/`. Agregar escribe el archivo y llama a `refrescar`: el origen deja la versión al día y no avisa, porque ningún borde tiene esa copia. Modificar reemplaza el texto y llama a `invalidar`. Eliminar borra el archivo y también llama a `invalidar`: el borde que tenía copia la marca y deja de servirla. El pedido siguiente baja la versión nueva o recibe `file_doesnt_exist`. El servidor es el de la biblioteca estándar (`http.server`). No hay framework ni dependencia nueva.
-- Qué no hace: no llama a `registrar`. La línea `invalidar` la escribe el origen. No muestra la caché de los bordes ni un cliente simulado (F1-S13 y F1-S14). No acepta un nombre con carpetas.
-- Tareas: F1-R12. Implementa: Rubén. Revisa: Samy (pendiente).
+- Caché de los bordes (F1-S13): `caches(bordes)` llama a `estado()` de cada borde y la página lo muestra: recurso, versión y estado (fresca, obsoleta o invalidada). Es una lectura: no es un pedido, no baja nada del origen y no deja línea en `logs/`. Se lee al cargar la página. Un borde que no contesta en 2 s sale como «No responde».
+- Cliente simulado (F1-S14): `pedir(clientes, borde, recurso)`. Al arrancar se crea un `Cliente` por borde, con ese borde primero en su orden de preferencia; elegir un borde en la página es elegir ese cliente. El pedido pasa por `Cliente.pedir` (`pedido_id`, `solicitud`, `respuesta` en `logs/cliente.log`) y si ese borde no responde el selector usa el otro. La página muestra `pedido_id`, resultado, versión y fuente.
+- Qué no hace: no llama a `registrar`. La línea `invalidar` la escribe el origen; `solicitud` y `respuesta`, el cliente. El cliente simulado no escribe en el origen. No acepta un nombre con carpetas. No se refresca solo.
+- Tareas: F1-R12 (Rubén; revisa Samy, pendiente), F1-S13 y F1-S14 (Samy; revisa Rubén, pendiente), F1-J09.
