@@ -1,0 +1,261 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\setlength{\emergencystretch}{2.5em}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{enumitem}
+\setlist{itemsep=0.22em,topsep=0.3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+
+\begin{document}
+
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{0.2cm}
+{\Huge\bfseries Informe de la fase 1}\\[0.55em]
+{\color{orange!75!black}\rule{0.62\textwidth}{1.2pt}}\\[1.5cm]
+{\large\bfseries Problema}\\[0.45em]
+{\Large Caché de contenido en el borde\\ y red de distribución}\\[1.8cm]
+\begin{tabular}{@{}l@{\hspace{2.6em}}c@{}}
+{\large\bfseries Integrantes} & {\large\bfseries Grupo} \\[0.45em]
+Rubén Martínez Rojas & C411 \\[0.28em]
+Samy R. Sosa Justiz & C412
+\end{tabular}
+
+\vspace*{\fill}
+\begin{tikzpicture}[
+  scale=1.08,
+  every node/.style={transform shape},
+  nodo/.style={circle, draw, line width=0.9pt, align=center, inner sep=1pt, font=\small},
+  origen/.style={nodo, fill=orange!28, minimum size=2.15cm, line width=1.15pt},
+  borde/.style={nodo, fill=green!18, minimum size=1.75cm},
+  cliente/.style={nodo, fill=blue!12, minimum size=1.65cm},
+  cable/.style={draw, line width=0.9pt, black!55}
+]
+  \node[origen] (o) at (0,0) {Origen};
+  \node[borde] (b2) at (150:2.45) {Borde 2};
+  \node[borde] (b1) at (30:2.45) {Borde 1};
+  \node[borde] (b4) at (90:2.45) {Borde 4};
+  \node[borde] (b5) at (210:2.45) {Borde 5};
+  \node[borde] (b6) at (330:2.45) {Borde 6};
+  \node[borde] (b3) at (270:2.45) {Borde 3};
+  \node[cliente] (c2) at (150:4.55) {Cliente 2};
+  \node[cliente] (c1) at (30:4.55) {Cliente 1};
+  \node[cliente] (c4) at (90:4.55) {Cliente 4};
+  \node[cliente] (c3) at (270:4.55) {Cliente 3};
+  \node[cliente] (c5) at (210:4.55) {Cliente 5};
+  \node[cliente] (c6) at (330:4.55) {Cliente 6};
+
+  \draw[cable] (o) -- (b1);
+  \draw[cable] (o) -- (b2);
+  \draw[cable] (o) -- (b3);
+  \draw[cable] (o) -- (b4);
+  \draw[cable] (o) -- (b5);
+  \draw[cable] (o) -- (b6);
+  \draw[cable] (c1) -- (b1);
+  \draw[cable] (c2) -- (b2);
+  \draw[cable] (c4) -- (b4);
+  \draw[cable] (c3) -- (b3);
+  \draw[cable] (c5) -- (b5);
+  \draw[cable] (c6) -- (b6);
+\end{tikzpicture}
+\vspace{0.4cm}
+\end{titlepage}
+
+\section{Cómo funciona el problema}
+
+Todo empieza cuando un cliente quiere comunicarse con un servidor de caché. Ese servidor es una caché de contenido en el borde: guarda una copia del archivo cerca de quien lo pide, y así llega más rápido y el origen trabaja menos. El origen es el nodo que guarda los archivos originales de los que se abastece la caché. En esta fase los guarda en la carpeta \texttt{contenido/}. El nodo borde sería la caché. Contiene una copia para responder más cerca del cliente. Esa copia es lo que el borde tiene guardado en memoria: el archivo, su versión, hasta cuándo está fresco y si ya lo invalidaron. El cliente sería el nodo que pide el archivo a un borde. Si ese borde no contesta o no se lo da, prueba con otro borde. No habla con el origen. En la vida real simularía al cliente que intenta comunicarse con un servidor con caché.
+
+El origen es el dueño de la versión. La versión es un número que sube cuando cambia el contenido del archivo. Si se agrega un archivo nuevo, le pone la versión 1 y no avisa a los bordes, porque todavía ninguno lo tiene.
+
+El problema aparece después, cuando esa copia queda obsoleta, o cuando el origen cambia el archivo, o lo borra, y el aviso de que esto ya no sirve puede no llegar a todos los bordes. También puede pasar que un borde siga atendiendo a los clientes aunque ya no pueda hablar con el origen. Eso es una partición: el borde sigue hablando con el cliente, pero no puede hablar con el origen. Aquí lo simulamos con un interruptor, no cortando un cable de verdad.
+
+Hay que tener una regla clara. Si la copia está fresca, se entrega. El tiempo en que cuenta como fresca es el TTL: aquí son 30 segundos y después pasa a vieja. Cuando un cliente le pide un archivo a un borde, y este tenía una copia que se podía entregar, el resultado es un hit. Si a esa copia todavía no se le venció el tiempo, el borde se la da y ni llama al origen. Si ese tiempo ya se pasó, el borde revalida: le pregunta al origen si sigue siendo la misma versión. Si el origen dice que sí, no manda el archivo otra vez, le renueva el tiempo a la copia y el resultado sigue siendo un hit.
+
+El miss ocurre cuando el cliente le pide un archivo a un borde y este no pudo usar lo que tenía, porque no estaba guardado entre los archivos del borde, porque el archivo ya venció o porque estaba invalidado, y fue a buscarlo al origen. Invalidar es el aviso del origen de que esa copia ya no vale. El borde no la borra en ese momento: la marca y deja de darla. Si el archivo no está en el origen, la respuesta es \texttt{file\_doesnt\_exist}.
+
+Si el origen no contesta, el borde puede dar la copia vieja mientras lleve vieja 60 segundos o menos. Ese límite es \texttt{STALE\_LIMIT}, y en el log queda escrito como \texttt{sirve\_obsoleta}. Si ya pasó de 60, la rechaza. La copia rechazada sigue guardada. Una copia que el origen invalidó no entra en ese permiso: no se da, aunque lleve cero segundos de vieja.
+
+En esta fase, utilizando Ray, se simula un nodo origen con dos nodos borde y un nodo cliente que se comunica con uno de los nodos borde. En el prototipo esos bordes son \texttt{borde-1} y \texttt{borde-2}. Ray es la biblioteca que arranca cada pieza en su propio proceso y lleva los mensajes. No decide si hay hit o miss.
+
+Cada borde guarda su copia, mira si sigue fresca y decide qué hacer. Si se llena, y caben dos copias, bota la que hace más tiempo no se usa. A eso se le llama LRU y se ve en el log. Cada pedido lleva un código corto, el \texttt{pedido\_id}, y con ese código se sigue el camino en los logs.
+
+\section{Qué hace nuestro código}
+
+La caché está escrita por nosotros, en la carpeta \texttt{fase1/}. El hit, el miss, el tiempo de frescura, la expulsión, la invalidación, la revalidación y el límite de la copia vieja no salen de una biblioteca.
+
+\texttt{origen.py} lee \texttt{contenido/} y sube la versión si el archivo cambió. Entrega el archivo, o dice que no existe. Si el borde manda la versión que ya tiene y es la misma, contesta que sí y no manda los bytes. Cuando hay que invalidar, avisa a los bordes y anota quiénes aplicaron el aviso.
+
+\texttt{borde.py} guarda las copias en memoria: versión, bytes, cuándo vencen y si están invalidadas. Al llegar un pedido, elige qué rama toca. También tiene el interruptor que simula el corte con el origen. Si se llena, bota la copia menos usada. Caben dos.
+
+\texttt{selector.py} pone los bordes en un orden. Vive junto al cliente. El borde que no respondió pasa al final por unos segundos.
+
+\texttt{cliente.py} crea el código del pedido, anota que lo pidió y qué le contestaron, y pasa al siguiente borde si hubo espera de más, si el nodo se cayó o si rechazó. Solo habla con bordes.
+
+\texttt{registro.py} escribe cada línea en la consola y en \texttt{logs/}, un archivo por nodo. Nadie más escribe ese historial.
+
+\texttt{config.py} junta los números: 30 segundos de frescura, 60 de límite para la copia vieja, la capacidad, la espera máxima y el cifrado apagado. Para una prueba corta se cambian con variables de entorno que empiezan por \texttt{P20\_}.
+
+\texttt{escenarios.py} provoca cada caso. El de la partición se llama \texttt{obsoleto}.
+
+\texttt{interfaz.py} arranca el origen y los dos bordes, y abre la página en \texttt{127.0.0.1:8765}. Publicar habla solo con el origen. Ver la caché es solo una lectura. Pedir pasa por el cliente que ya existe. La página no escribe el historial.
+
+\section{Qué hace Ray}
+
+Ray no decide la caché. Si la respuesta es hit o miss, si se venció el tiempo, a quién se echa cuando el borde se llena, si una copia quedó invalidada y si se puede servir una copia vieja, lo decide nuestro código. Ray enciende los procesos y lleva el mensaje de uno a otro.
+
+Los procesos que pone Ray son uno para el origen, uno para cada borde y uno para el cliente. En esta fase son el origen, \texttt{borde-1}, \texttt{borde-2} y el cliente. Cada uno corre en su propio proceso y se acuerda de lo que guardó entre un pedido y el siguiente. Al empezar se enciende Ray en esta máquina, se crea cada proceso y, al terminar la corrida, Ray se apaga.
+
+Cuando el cliente le pide al borde, el borde le pide al origen o el origen avisa a un borde, la función es nuestra: pedir, responder o invalidar. Ray empaca el mensaje, con los datos y el archivo si va, y lo lleva al otro proceso. Lo entrega una sola vez y, para el mismo nodo, uno detrás de otro. Quien llamó se queda esperando la respuesta. Si pasan unos segundos y no vuelve, se anota que hubo una espera de más.
+
+El borde sabe dónde está el origen porque, al crearse, le pasamos esa referencia. Al cliente le pasamos los bordes y al origen la lista de bordes. Ray guarda esa referencia y sabe llegar solo. Si el proceso al que llamamos ya murió, Ray se entera enseguida, sin esperar los 2 segundos, y nuestro código lo anota como nodo caído. En las pruebas, para matar a propósito un borde o el origen, también se usa una función de Ray.
+
+Elegir de qué borde pedir no lo hace Ray. Eso es el selector. Tampoco toca el hit, el miss, el tiempo de vida, las versiones ni la expulsión. La lista de versiones del origen y la lista de copias del borde están en la memoria de cada proceso. Ray no las guarda en disco: si el origen se reinicia, vuelve a la versión 1, y si el borde se muere, arranca vacío.
+
+Invalidar y revalidar también son reglas nuestras. Ray solo lleva la llamada y la respuesta. Si un borde no contesta, el cliente espera un rato y, si no hay respuesta o el proceso murió, prueba el otro. Si el origen no contesta, el borde aplica el límite de la copia vieja. El corte de la partición no lo hace Ray: es un interruptor nuestro, que ni siquiera llama al origen. Un pedido no se manda otra vez solo. Ray no repite la llamada, y nosotros no queremos que lo haga. Las líneas del historial las escribe nuestro registro. Ray solo muestra en la consola de quien arrancó lo que imprime cada proceso.
+
+Por eso la caché no necesita un candado: un nodo atiende un pedido cada vez. El mensaje viaja ya armado, sin que nosotros digamos cómo se empaquetan los datos y el archivo. Eso es lo que Ray hace por nosotros en esta fase. La lista de llamadas está en \texttt{docs/mapa-ray.md}.
+
+\section{Qué tiene que seguir igual después}
+
+En la fase 2 se quita Ray. Los programas se van a hablar por HTTP, que es la forma normal de pedir algo en la web. Quien lee le pide el archivo al borde. Si el borde no tiene una copia que sirva, se lo pide al origen. Para preguntar si la versión sigue igual, manda el número que ya tiene: si coincide, el origen responde sin el archivo. Quien publica, o sea quien crea, cambia o borra, habla solo con el origen.
+
+Lo que tiene que seguir igual es la regla, y el historial con el mismo formato:
+
+\begin{itemize}
+  \item Un hit de una copia fresca, sin hablar con el origen.
+  \item Un miss si no está, la bajada desde el origen y el guardado de la copia.
+  \item La versión en el origen y el vencimiento por tiempo en el borde.
+  \item Cuando el borde se llena, sale la copia menos usada, y eso se escribe en el log.
+  \item Una invalidación marca la copia y no la borra. Aunque la pidan, no se devuelve.
+  \item Si un borde no aplica el aviso, lo anota (\texttt{invalidacion\_perdida}) y el origen no lo cuenta entre los avisados.
+  \item Si la copia venció y el origen dice que es la misma, no viaja el archivo y el resultado es hit. Si cambió, se guarda la nueva.
+  \item Si un borde no responde, se usa el otro. Que un borde rechace no es el final: el final lo anota el cliente cuando ninguno entregó.
+  \item Si el origen no se alcanza, se sirve la copia vieja dentro del límite y se rechaza fuera. La copia rechazada sigue guardada.
+  \item El registro existe desde la primera operación. El cifrado está apagado.
+\end{itemize}
+
+Lo que se queda en esta fase es la forma de hacerlo con Ray: el proceso de cada nodo, la referencia con la que Ray llega al otro y el interruptor de la partición. En la fase 2 el corte será de red y el mensaje irá por HTTP.
+
+\section{Qué vimos cuando el origen no se alcanzaba}
+
+El 19 de noviembre corrimos el caso con la frescura en 3 segundos y el límite de copia vieja en 4, para no esperar los 30 y los 60. Después de guardar \texttt{apunte.txt}, cortamos el camino de \texttt{borde-1} hacia el origen. El cliente seguía pudiendo pedirle a ese borde. \texttt{borde-2} seguía viendo al origen.
+
+En el pedido \texttt{e7d7c3} el archivo no estaba en el borde. Lo bajó, lo guardó en versión 1 y después se cortó la partición.
+
+En el pedido \texttt{1e94ca} hubo un hit con la copia fresca. El origen no tiene ninguna línea de ese pedido. Mientras la copia está fresca, el corte ni se nota.
+
+En el pedido \texttt{2fee3f} la copia llevaba 1 segundo de vieja, y el límite de la prueba era 4. El borde anotó que el origen no respondía por la partición y sirvió la copia vieja. El cliente recibió la versión 1.
+
+En el pedido \texttt{010bd0} la copia llevaba 6 segundos. \texttt{borde-1} la rechazó porque pasaba el límite, y no la borró: siguió guardada, vieja. El cliente se la pidió a \texttt{borde-2}. Ese no la tenía, la bajó del origen y el resultado fue un miss desde \texttt{borde-2}.
+
+En el pedido \texttt{a74b66}, ya reparado el corte, el origen dijo que era la misma versión y no mandó el archivo. El borde renovó la copia y el resultado fue un hit fresco.
+
+En esta corrida, «el origen no responde» es el interruptor. La línea sale al momento, sin esperar los 2 segundos de una espera real. La copia rechazada sigue en el borde. Cuando el origen vuelve, se confirma la misma versión y no se baja otra vez.
+
+Hay otro caso, ya corrido aparte. Si la copia estaba invalidada y encima el origen no respondía, los dos bordes rechazan por invalidada, aunque la copia lleve cero segundos de vieja. El límite de 60 segundos no sirve para revivir algo que el origen mandó a quitar.
+
+No vimos qué pasa con un origen lento pero vivo, ni un corte de red de verdad. El límite de esta fase queda en 60 segundos. Los 4 segundos son solo para no esperar en la prueba. Se repite así, desde la carpeta del proyecto:
+
+\begin{verbatim}
+P20_TTL=3 P20_STALE_LIMIT=4 python3 -m fase1.escenarios obsoleto
+\end{verbatim}
+
+El relato largo de esa corrida está en \texttt{docs/experimento-fase1.md}.
+
+\section{Quién habla con quién}
+
+En el prototipo hay una página local. No es un nodo: es la pantalla para probar. Publicar solo se hace con el origen. El cliente solo habla con un borde. Mirar la caché es una lectura y no baja nada.
+
+Cuando agregas un archivo, la página le dice al origen que vuelva a leer el disco. No avisa a los bordes, porque ninguno tiene esa copia: entra en un borde cuando alguien la pide. Cuando modificas o eliminas, el origen avisa a los bordes. El borde que tenía la copia la marca y deja de darla.
+
+La pantalla, al mostrar las cachés, le pregunta a cada borde qué copias tiene: el nombre, la versión y si está fresca, vieja o invalidada. Eso no es un pedido.
+
+El cliente simulado arma un pedido de verdad. Empieza por el borde que elegiste. Si ese no contesta o rechaza, prueba el otro. No escribe nada en el origen.
+
+El borde llama al origen cuando no puede servir la copia: para bajarla o para preguntar si la versión sigue igual. No llama al cliente por su cuenta. El origen llama a los bordes para invalidar, y no llama al cliente.
+
+Un hit se corta en el borde y no llega al origen. El detalle de qué parte pone Ray está en \texttt{docs/diagrama.md} y en \texttt{docs/mapa-ray.md}.
+
+\section{Cómo abrir la página}
+
+Hace falta Python 3.9 o más, y Ray. La primera vez, desde la carpeta del proyecto:
+
+\begin{verbatim}
+pip install -r requirements.txt
+\end{verbatim}
+
+Para abrir la pantalla:
+
+\begin{enumerate}
+  \item Abre una terminal en la carpeta del proyecto.
+  \item Ejecuta \texttt{python3 -m fase1.interfaz}.
+  \item Espera la línea que dice que la página está en \texttt{http://127.0.0.1:8765/}.
+  \item Abre esa dirección en el navegador.
+  \item Para apagarla, vuelve a la terminal y pulsa Ctrl+C.
+\end{enumerate}
+
+Arriba se ven los archivos. Se pueden agregar, modificar y eliminar. En el medio está la caché de cada borde. Abajo está el cliente: eliges un borde, escribes el nombre del archivo y pulsas Pedir.
+
+Los archivos que ya estaban pueden salir como «sin leer». Quiere decir que este origen todavía no los abrió. El que agregues muestra la versión enseguida.
+
+\section{La prueba a mano}
+
+Hay que poder mostrar un cambio en el origen y un pedido a un borde. Usa un nombre nuevo, por ejemplo \texttt{entrega-f1.txt}, para no tocar los apuntes. Haz los dos primeros pedidos seguidos. La copia solo está fresca 30 segundos. Si tardas más, el segundo ya no es un hit limpio: el borde le pregunta al origen, renueva la copia y en la página igual ves hit.
+
+\begin{enumerate}
+  \item En Agregar, pon el nombre \texttt{entrega-f1.txt} y un texto cualquiera. Pulsa Agregar.
+
+  Tiene que decir que se agregó, versión 1, y que no se avisó a los bordes. En las dos cachés ese archivo todavía no está.
+
+  \item En el cliente, deja \texttt{borde-1}, escribe \texttt{entrega-f1.txt} y pulsa Pedir.
+
+  Tiene que salir miss, versión 1, desde \texttt{borde-1}. La caché de ese borde muestra el archivo en versión 1, fresca. El otro borde sigue sin copias.
+
+  \item Sin esperar, pulsa Pedir otra vez, con el mismo borde y el mismo nombre.
+
+  Tiene que salir hit, versión 1, desde \texttt{borde-1}. En el log del origen no hay línea de este pedido.
+
+  \item En la fila del archivo, cambia el texto y pulsa Modificar.
+
+  Tiene que salir versión 2, y que se avisó a los dos bordes. La caché de \texttt{borde-1} sigue en versión 1, pero ahora invalidada. Esa copia ya no se entrega.
+
+  \item Pide otra vez el mismo archivo a \texttt{borde-1}.
+
+  Tiene que salir miss, versión 2. La caché queda en versión 2, fresca.
+
+  \item Pulsa Eliminar en esa fila.
+
+  Tiene que decir que se avisó a los dos bordes. El archivo desaparece de la lista. La copia queda invalidada.
+
+  \item Pide otra vez \texttt{entrega-f1.txt}.
+
+  Tiene que salir \texttt{file\_doesnt\_exist}. Después de ese pedido, \texttt{borde-1} ya no muestra el archivo: lo borró porque el origen dijo que no existe.
+\end{enumerate}
+
+Si en la misma página ya habías creado y borrado ese nombre, la versión puede salir más alta que 1. El origen no vuelve el contador a cero al borrar. La prueba vale si, al modificar, dice la versión nueva y el pedido siguiente trae esa versión.
+
+El historial se mira así, con la página abierta o ya apagada:
+
+\begin{verbatim}
+grep entrega-f1.txt logs/*.log
+\end{verbatim}
+
+En el log de \texttt{borde-1} tienen que aparecer, en este orden, un miss con el guardado de la copia y un hit fresco. Después, el aviso de invalidación recibido. Luego otro miss, ya con la versión nueva. Al final, que el archivo no existe.
+
+\section{La prueba automática}
+
+Los diez comportamientos se comprueban solos: hit, miss, el vencimiento, la expulsión, la invalidación, un aviso que no se aplica, la revalidación, el cambio al otro borde, la regla de la copia vieja y el registro desde el arranque. No dejes la página abierta, porque las dos cosas arrancan Ray.
+
+\begin{verbatim}
+python3 -m fase1.checklist
+\end{verbatim}
+
+Tarda alrededor de un minuto. Usa 3 segundos de frescura y 4 de límite, para no esperar. Al final tiene que decir que los diez están en el historial, y también los cinco resultados del cliente: hit, miss, copia vieja servida, rechazo y archivo que no existe. Si falta alguno, lo imprime como que falta.
+
+\end{document}
