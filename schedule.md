@@ -162,6 +162,8 @@ El mismo contrato de `docs/contrato.md`, en procesos separados, sin memoria comp
 
 Los dos canales son HTTP, con la biblioteca del lenguaje. La lógica de caché no interpreta HTTP ni abre el socket.
 
+Ray atiende un pedido por nodo, y por eso la lista de copias no tiene candado. El servidor HTTP puede recibir varias conexiones a la vez. Al escribir ese servidor hay que decidir si la función de caché se llama de a una, y el segundo pedido espera, o si dos pedidos entran juntos y se protege la lista de copias, el orden LRU y la versión del origen. La decisión se escribe en `docs/decisiones.md` entre el 5 y el 9 de diciembre, con el borde de Rubén (F2-R03) y el origen de Samy (F2-S04), y los dos la cierran en F2-J11 antes del congelado del 23. El 30 de diciembre F3-J05 solo comprueba que lo elegido funciona.
+
 La página local de la fase 1 (F1-R12, F1-S13, F1-S14) no pasa a esta fase. El navegador del lector abre `http://<direccion-del-borde>/<recurso>` y recibe el archivo. El borde anota el pedido: ese navegador no escribe `logs/`. Cabeceras llevan `resultado`, versión y `pedido_id`. Si el borde no tiene copia usable, le hace `GET /<recurso>` al origen. Para revalidar, el `GET` lleva la versión local; si coincide, el origen responde sin cuerpo.
 
 Quien publica no pasa por la caché. Habla solo con el origen: `PUT /<recurso>` crea o reemplaza, `DELETE /<recurso>` borra. El borde no acepta `PUT` ni `DELETE`. Tras un `PUT` o un `DELETE` el origen sube la versión e invalida a los bordes. El cifrado previsto, si entra, es el canal borde↔origen. El navegador del lector y el de quien publica permanecen en claro. No se usa un proxy ni una caché externa.
@@ -172,7 +174,7 @@ Cuando cada nodo ya escucha en su dirección (después de F2-J02), el cliente de
 
 - [ ] **F2-R01** Decisión de lenguaje en `docs/decisiones.md`. (plan 2 dic)
 - [ ] **F2-R02** Interfaz `enviar` / `recibir` y TCP en claro, con timeout. Comentario de cabecera del paquete: la lógica de caché no abre sockets. Samy lo usa desde origen y cliente, y revisa. (plan 2–4 dic)
-- [ ] **F2-R03** Borde nativo: guardar, hit, miss, TTL y `guarda`. Sin expulsión todavía. Expone `GET /<recurso>` con la biblioteca HTTP del lenguaje. La función de caché no ve el HTTP: recibe el nombre y devuelve resultado, versión y bytes. Samy revisa. (plan 5–9 dic)
+- [ ] **F2-R03** Borde nativo: guardar, hit, miss, TTL y `guarda`. Sin expulsión todavía. Expone `GET /<recurso>` con la biblioteca HTTP del lenguaje. La función de caché no ve el HTTP: recibe el nombre y devuelve resultado, versión y bytes. Al abrir ese `GET` aplica la decisión de F2-J11. Samy revisa. (plan 5–9 dic)
 - [ ] **F2-R04** Expulsión LRU y estados fresca / obsoleta / invalidada en el borde. La expulsión se ve en el log. FIFO solo si el núcleo ya está verde; si no entra, se deja dicho en `docs/decisiones.md`. Samy revisa. (plan 10–12 dic)
 - [ ] **F2-R05** El borde aplica la invalidación, incluido el caso en que el aviso no se aplica, y hace la revalidación. Samy revisa. (plan 13–16 dic)
 - [ ] **F2-R06** Regla `STALE_LIMIT` en el borde: `origen_no_responde`, `sirve_obsoleta`, `rechaza`. Samy revisa. (plan 17–19 dic)
@@ -191,7 +193,7 @@ Cuando cada nodo ya escucha en su dirección (después de F2-J02), el cliente de
 - [ ] **F2-S01** `registrar` en el lenguaje nativo, mismo formato del README (`logs/*.log` y la misma línea en consola). Rubén revisa. (plan 2–4 dic)
 - [ ] **F2-S02** HTTP en los dos canales, biblioteca del lenguaje. Lector→borde: `GET /<recurso>`, cuerpo con el archivo y cabeceras `resultado`, versión y `pedido_id`. Borde→origen: `GET /<recurso>` para bajar, y el mismo `GET` con la versión local para revalidar (sin cuerpo si coincide). Publicación, solo en el origen: `PUT /<recurso>` crea o reemplaza, `DELETE /<recurso>` borra. El borde rechaza `PUT` y `DELETE`. Rubén revisa. (plan 2–4 dic)
 - [ ] **F2-S03** Borrador de la tabla nativa en `docs/decisiones.md`, a partir de `docs/mapa-ray.md`. Rubén completa sus filas. (plan 2–4 dic)
-- [ ] **F2-S04** Origen nativo en HTTP. `GET /<recurso>` entrega el archivo o dice que no existe; con la versión local, confirma la misma versión sin cuerpo. `PUT /<recurso>` crea o reemplaza y sube la versión. `DELETE /<recurso>` borra. Esas dos no las atiende el borde. Rubén revisa. (plan 5–9 dic)
+- [ ] **F2-S04** Origen nativo en HTTP. `GET /<recurso>` entrega el archivo o dice que no existe; con la versión local, confirma la misma versión sin cuerpo. `PUT /<recurso>` crea o reemplaza y sube la versión. `DELETE /<recurso>` borra. Esas dos no las atiende el borde. Al abrir ese HTTP aplica la decisión de F2-J11. Rubén revisa. (plan 5–9 dic)
 - [ ] **F2-S05** Prueba manual con el navegador contra un borde fijo: abrir `http://<direccion>/<recurso>` muestra el archivo, y el historial del borde anota el pedido. Un cliente automático repite el mismo `GET` para las pruebas. Rubén revisa. (plan 5–9 dic)
 - [ ] **F2-S06** Tras un `PUT` o un `DELETE`, la invalidación sale del origen hacia los bordes. No pasa por el navegador del lector. Rubén la aplica en el borde. (plan 10–12 dic)
 - [ ] **F2-S07** Revalidación por HTTP: el borde hace `GET` al origen con la versión local. Misma versión, sin cuerpo. Versión nueva, el archivo. Rubén revisa. (plan 10–12 dic)
@@ -221,10 +223,11 @@ Cuando cada nodo ya escucha en su dirección (después de F2-J02), el cliente de
 - [ ] **F2-J08** Checklist juntos. `docs/diseno-nativo.md` tiene las ocho respuestas revisadas por los dos. TLS sigue en `false`. (plan 24–25 dic)
 - [ ] **F2-J09** Prueba Docker de dos ciudades, antes del congelado. Dos redes, dos bordes, un origen, el DNS y dos navegadores (o dos clientes HTTP), un `docker run` por nodo y sin compose. Cada uno abre `http://cdn.ejemplo.com/<recurso>` y el DNS le da una IP distinta. Un hit no llega al origen. Al apagar el borde de una ciudad, el DNS de esa red pasa a contestar la IP del otro borde y el pedido se resuelve. La evidencia queda en `logs/`. (plan 22 dic)
 - [ ] **F2-J10** Publicar sin pasar por la caché. `PUT` de un archivo nuevo contra la dirección del origen, luego `GET` por un borde: el cliente lo recibe (`miss` y `guarda`). `PUT` de otro contenido: el origen invalida y el siguiente `GET` por el borde trae la versión nueva. `DELETE` en el origen: el borde deja de servir la copia vieja. Un `PUT` o `DELETE` dirigido al borde no modifica el archivo. (plan 12 dic)
+- [ ] **F2-J11** Decisión de pedidos simultáneos, escrita en `docs/decisiones.md` al abrir el HTTP y cerrada por los dos. O la función de caché se llama de a una y el siguiente pedido espera, en el borde y en el origen, o dos pedidos entran juntos y quedan protegidas la lista de copias, el orden LRU y la versión. Rubén la aplica en F2-R03 y Samy en F2-S04. (plan 5–9 dic, antes del congelado del 23)
 
 ### Cierre de la fase 2
 
-La fase queda lista cuando F2-R01–R15, F2-S01–S20 y F2-J01–J10 están en `[x]`.
+La fase queda lista cuando F2-R01–R15, F2-S01–S20 y F2-J01–J11 están en `[x]`.
 
 Queda fuera de este cierre: TLS, una segunda política de expulsión, cifrado propio, anycast, un balanceador que reenvíe los bytes y las fichas de la campaña.
 
@@ -253,6 +256,8 @@ qué queda sin saber
 
 La recuperación se describe como es. Si al reiniciar un borde la caché está vacía porque solo vivía en memoria, la ficha dice eso: el primer pedido después del reinicio es un miss.
 
+Para la entrega final tienen que funcionar dos casos a la vez. Varios clientes le piden al mismo borde en el mismo momento, y ese borde le contesta a cada uno. Varios bordes le piden al origen en el mismo momento, y el origen le contesta a cada uno. En los dos, cada pedido se sigue en el historial por su `pedido_id`, sin mezclar la respuesta de uno con la de otro. Cómo se consigue eso queda decidido en F2-J11; aquí solo se comprueba.
+
 ### Rubén — cuatro fichas
 
 - [ ] **F3-R01** Predicción escrita, antes de correr, del borde lento y de la caché llena. (plan 26 dic)
@@ -275,7 +280,7 @@ La recuperación se describe como es. Si al reiniciar un borde la caché está v
 - [ ] **F3-S02** Ficha de borde caído: un borde no responde y el pedido se resuelve por otro. Evidencia en `logs/`. Rubén revisa. (plan 26 dic)
 - [ ] **F3-S03** Ficha de borde que reinicia: qué conserva y qué pierde al volver, según el diseño real del 25. Rubén revisa. (plan 27 dic)
 - [ ] **F3-S04** Ficha de invalidación perdida: el borde que no recibió el aviso sigue con la copia vieja hasta revalidar o expirar. Rubén revisa. (plan 27 dic)
-- [ ] **F3-S05** Ficha de pedido repetido y dos clientes: el mismo `pedido_id` no corrompe la versión, y dos clientes pueden pedir a la vez. Rubén revisa. (plan 28 dic)
+- [ ] **F3-S05** Ficha de pedido repetido y dos clientes: el mismo `pedido_id` no corrompe la versión, y dos clientes le piden a la vez al mismo borde. Rubén revisa. (plan 28 dic)
 
 ### Samy — documentos
 
@@ -293,10 +298,11 @@ La recuperación se describe como es. Si al reiniciar un borde la caché está v
 - [ ] **F3-J02** Las ocho fichas están en `docs/campana/`, con evidencia en `logs/`. Si una corrida falló por un defecto, el arreglo queda anotado en esa ficha. (plan 28 dic)
 - [ ] **F3-J03** `docs/comparacion-ray-nativo.md`, `docs/garantias.md` y `docs/informe.md` leídos por los dos. El informe dice cómo correr la campaña en una máquina local. (plan 29–30 dic)
 - [ ] **F3-J04** `cifrado` sigue en `false`. El código nuevo respecto al 25 de diciembre son solo correcciones anotadas en la ficha correspondiente.
+- [ ] **F3-J05** Entrega final: funcionan los dos casos a la vez, según la decisión de F2-J11. Varios clientes hablan con el mismo borde en el mismo momento y cada uno recibe su respuesta. Varios bordes hablan con el origen en el mismo momento y cada uno recibe la suya. La evidencia queda en `logs/` y en `docs/campana/`. (plan 30 dic)
 
 ### Cierre de la fase 3
 
-La fase queda lista cuando F3-R01–R10, F3-S01–S12 y F3-J01–J04 están en `[x]`.
+La fase queda lista cuando F3-R01–R10, F3-S01–S12 y F3-J01–J05 están en `[x]`.
 
 Si el 30 no cierra, el 31 se usa para cerrar esta fase y TLS no empieza.
 

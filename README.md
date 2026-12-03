@@ -3,6 +3,8 @@ Proyecto Final de la asignatura Sistemas Distribuidos
 
 Equipo: Rubén Martínez Rojas (C411) y Samy R. Sosa Justiz (C412). Tema P20 del catálogo.
 
+La información del proyecto para esta primera entrega del 1ro de diciembre está en [informe-fase1.pdf](informe-fase1.pdf).
+
 ## Cómo correr la fase 1 (prototipo con Ray)
 
 Python 3.9 o superior y Ray (`pip install -r requirements.txt`). Desde la raíz del repositorio:

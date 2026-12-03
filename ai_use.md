@@ -9,8 +9,8 @@ integrantes, no del asistente.
 ai_use:
   used: true
   tools:
-    - Claude Code (Samy)
-    - <Rubén completa las suyas>
+    - Claude Code
+    - Cursor
   activities:
     - discusión de arquitectura y de las decisiones de diseño (TTL, LRU, selección, STALE_LIMIT)
     - implementación del borde, el selector, el cliente, los escenarios y el checklist de la fase 1
