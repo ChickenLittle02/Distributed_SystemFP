@@ -162,7 +162,7 @@ El mismo contrato de `docs/contrato.md`, en procesos separados, sin memoria comp
 
 Los dos canales son HTTP, con la biblioteca del lenguaje. La lógica de caché no interpreta HTTP ni abre el socket.
 
-Ray atiende un pedido por nodo, y por eso la lista de copias no tiene candado. El servidor HTTP puede recibir varias conexiones a la vez. Al escribir ese servidor hay que decidir si la función de caché se llama de a una, y el segundo pedido espera, o si dos pedidos entran juntos y se protege la lista de copias, el orden LRU y la versión del origen. La decisión se escribe en `docs/decisiones.md` entre el 5 y el 9 de diciembre, con el borde de Rubén (F2-R03) y el origen de Samy (F2-S04), y los dos la cierran en F2-J11 antes del congelado del 23. El 30 de diciembre F3-J05 solo comprueba que lo elegido funciona.
+Ray atiende un pedido por nodo, y por eso la lista de copias no tiene candado. El servidor HTTP puede recibir varias conexiones a la vez. Al escribir ese servidor hay que decidir si la función de caché se llama de a una, y el segundo pedido espera, o si dos pedidos entran juntos y se protege la lista de copias, el orden LRU y la versión del origen. La decisión se escribe en `docs/decisiones.md` entre el 5 y el 9 de diciembre, con el borde de Rubén (F2-R03) y el origen de Samy (F2-S04), y los dos la cierran en F2-J11 antes del congelado del 23. Esa decisión es el cómo. El qué está en las pautas de esta fase: varios clientes en un mismo borde, cada uno con su archivo (F2-R16), y varios bordes contra el origen, cada uno con el suyo (F2-S21). El 30 de diciembre F3-J05 vuelve a comprobar esas pautas sobre el sistema congelado.
 
 La página local de la fase 1 (F1-R12, F1-S13, F1-S14) no pasa a esta fase. El navegador del lector abre `http://<direccion-del-borde>/<recurso>` y recibe el archivo. El borde anota el pedido: ese navegador no escribe `logs/`. Cabeceras llevan `resultado`, versión y `pedido_id`. Si el borde no tiene copia usable, le hace `GET /<recurso>` al origen. Para revalidar, el `GET` lleva la versión local; si coincide, el origen responde sin cuerpo.
 
@@ -170,11 +170,23 @@ Quien publica no pasa por la caché. Habla solo con el origen: `PUT /<recurso>` 
 
 Cuando cada nodo ya escucha en su dirección (después de F2-J02), el cliente deja de conocer la lista de bordes. Pide el nombre `cdn.ejemplo.com`. Un DNS mira desde qué red llega la pregunta y contesta una sola IP, la de un borde vivo de esa red. El navegador abre `http://cdn.ejemplo.com/<recurso>` y conecta a esa IP. Para él, esa IP es el servidor. El DNS no reenvía el archivo: el borde responde si tiene copia usable y, si no, la baja del origen. Esa bajada no sale hacia el cliente. La lista de miembros sigue siendo estática y vive en la configuración del DNS, no en el cliente. Anycast y un balanceador que reenvíe los bytes quedan fuera.
 
+### Pautas de la entrega del 1 de enero
+
+Estas tres pautas tienen que estar verdes el 1 de enero. Se construyen en esta fase, antes del congelado del 23. La fase 3 no las diseña de nuevo: F3-J05 las vuelve a correr sobre el sistema congelado.
+
+- Un origen, N nodos borde y M clientes conectados a la red. N y M salen de la configuración. El código no deja escrito que la red es de dos bordes y un cliente. La corrida de la fase 1 (un origen, dos bordes, un cliente) no alcanza para esta entrega. La prueba de esta fase usa N=3 y M=4; el arranque acepta otros valores. Tareas: F2-J12 y F2-J13.
+- Varios clientes coinciden conectados a un mismo borde y piden archivos a la vez. Pueden pedir archivos distintos. El borde le devuelve a cada cliente el archivo que ese cliente pidió. El historial de cada uno se sigue por su `pedido_id` y no se cruza con el archivo de otro. Tarea: F2-R16, comprobada en F2-J13.
+- Varios bordes le piden archivos al origen a la vez. El origen garantiza devolverle a cada borde el archivo que ese borde pidió. Atender a uno no deja a otro sin respuesta ni le entrega el archivo de otro. Tarea: F2-S21, comprobada en F2-J13.
+
+Cómo se consigue que dos pedidos no se pisen sigue siendo la decisión de F2-J11 (de a uno, y el siguiente espera, o a la vez con la lista de copias, el orden LRU y la versión protegidos). Las dos opciones tienen que cumplir las tres pautas. No cumple la pauta rechazar la segunda conexión, ni contestar dos pedidos de archivos distintos con los mismos bytes.
+
+Otras pautas de este archivo que no tenían una casilla que las fuera cumpliendo quedan así: el comentario de cada función pública (qué entra, qué sale, y qué hace si el otro nodo no contesta) y el mapa `docs/codigo.md` del código nativo, en F2-J06; que la corrida nativa no arranque Ray, que no haya proxy ni caché externa, y que la página de la fase 1 no sea la interfaz, en F2-J08; procesos separados y sin memoria compartida, en F2-J02; las decisiones que el README dejó abiertas, en F2-J14.
+
 ### Rubén
 
 - [ ] **F2-R01** Decisión de lenguaje en `docs/decisiones.md`. (plan 2 dic)
 - [ ] **F2-R02** Interfaz `enviar` / `recibir` y TCP en claro, con timeout. Comentario de cabecera del paquete: la lógica de caché no abre sockets. Samy lo usa desde origen y cliente, y revisa. (plan 2–4 dic)
-- [ ] **F2-R03** Borde nativo: guardar, hit, miss, TTL y `guarda`. Sin expulsión todavía. Expone `GET /<recurso>` con la biblioteca HTTP del lenguaje. La función de caché no ve el HTTP: recibe el nombre y devuelve resultado, versión y bytes. Al abrir ese `GET` aplica la decisión de F2-J11. Samy revisa. (plan 5–9 dic)
+- [ ] **F2-R03** Borde nativo: guardar, hit, miss, TTL y `guarda`. Sin expulsión todavía. Expone `GET /<recurso>` con la biblioteca HTTP del lenguaje. La función de caché no ve el HTTP: recibe el nombre y devuelve resultado, versión y bytes. Al abrir ese `GET` aplica la decisión de F2-J11 para un pedido. Varios clientes a la vez, cada uno con su archivo, es F2-R16. Samy revisa. (plan 5–9 dic)
 - [ ] **F2-R04** Expulsión LRU y estados fresca / obsoleta / invalidada en el borde. La expulsión se ve en el log. FIFO solo si el núcleo ya está verde; si no entra, se deja dicho en `docs/decisiones.md`. Samy revisa. (plan 10–12 dic)
 - [ ] **F2-R05** El borde aplica la invalidación, incluido el caso en que el aviso no se aplica, y hace la revalidación. Samy revisa. (plan 13–16 dic)
 - [ ] **F2-R06** Regla `STALE_LIMIT` en el borde: `origen_no_responde`, `sirve_obsoleta`, `rechaza`. Samy revisa. (plan 17–19 dic)
@@ -187,15 +199,16 @@ Cuando cada nodo ya escucha en su dirección (después de F2-J02), el cliente de
 - [ ] **F2-R13** Recorre el código de Samy y señala comentarios o decisiones que faltan. (plan 23 dic)
 - [ ] **F2-R14** Puede modificar una función del origen o del selector y explicar qué garantía toca. (cierre 25 dic)
 - [ ] **F2-R15** Imagen de Docker del borde y del origen: cada uno escucha en su puerto, un `docker run` por nodo, sin compose. La lógica de caché no resuelve nombres. Samy revisa. (plan 20–22 dic)
+- [ ] **F2-R16** Varios clientes a la vez en el mismo borde. El borde acepta esas conexiones juntas. Cada cliente pide un archivo, y pueden no ser el mismo. El borde le devuelve a cada uno el archivo que ese cliente pidió: un hit no se contesta con el archivo del miss de al lado, y dos pedidos de archivos distintos no se cruzan. Si los dos piden el mismo archivo, los dos lo reciben. Cada pedido queda en el historial con su `pedido_id`. La prueba corre sola. Depende de F2-R03 y de F2-J11. Samy revisa. (plan 13–16 dic)
 
 ### Samy
 
 - [ ] **F2-S01** `registrar` en el lenguaje nativo, mismo formato del README (`logs/*.log` y la misma línea en consola). Rubén revisa. (plan 2–4 dic)
 - [ ] **F2-S02** HTTP en los dos canales, biblioteca del lenguaje. Lector→borde: `GET /<recurso>`, cuerpo con el archivo y cabeceras `resultado`, versión y `pedido_id`. Borde→origen: `GET /<recurso>` para bajar, y el mismo `GET` con la versión local para revalidar (sin cuerpo si coincide). Publicación, solo en el origen: `PUT /<recurso>` crea o reemplaza, `DELETE /<recurso>` borra. El borde rechaza `PUT` y `DELETE`. Rubén revisa. (plan 2–4 dic)
 - [ ] **F2-S03** Borrador de la tabla nativa en `docs/decisiones.md`, a partir de `docs/mapa-ray.md`. Rubén completa sus filas. (plan 2–4 dic)
-- [ ] **F2-S04** Origen nativo en HTTP. `GET /<recurso>` entrega el archivo o dice que no existe; con la versión local, confirma la misma versión sin cuerpo. `PUT /<recurso>` crea o reemplaza y sube la versión. `DELETE /<recurso>` borra. Esas dos no las atiende el borde. Al abrir ese HTTP aplica la decisión de F2-J11. Rubén revisa. (plan 5–9 dic)
+- [ ] **F2-S04** Origen nativo en HTTP. `GET /<recurso>` entrega el archivo o dice que no existe; con la versión local, confirma la misma versión sin cuerpo. `PUT /<recurso>` crea o reemplaza y sube la versión. `DELETE /<recurso>` borra. Esas dos no las atiende el borde. Al abrir ese HTTP aplica la decisión de F2-J11 para un borde. Varios bordes a la vez, cada uno con su archivo, es F2-S21. Rubén revisa. (plan 5–9 dic)
 - [ ] **F2-S05** Prueba manual con el navegador contra un borde fijo: abrir `http://<direccion>/<recurso>` muestra el archivo, y el historial del borde anota el pedido. Un cliente automático repite el mismo `GET` para las pruebas. Rubén revisa. (plan 5–9 dic)
-- [ ] **F2-S06** Tras un `PUT` o un `DELETE`, la invalidación sale del origen hacia los bordes. No pasa por el navegador del lector. Rubén la aplica en el borde. (plan 10–12 dic)
+- [ ] **F2-S06** Tras un `PUT` o un `DELETE`, la invalidación sale del origen hacia los bordes de la lista de configuración (la de F2-J12, de largo N). No pasa por el navegador del lector. Recorre la lista entera: un borde que está en ella recibe el aviso. Rubén la aplica en el borde. (plan 10–12 dic)
 - [ ] **F2-S07** Revalidación por HTTP: el borde hace `GET` al origen con la versión local. Misma versión, sin cuerpo. Versión nueva, el archivo. Rubén revisa. (plan 10–12 dic)
 - [ ] **F2-S08** Selector de fuente y cliente: borde caído, otro borde, origen. Anota `solicitud` y `respuesta`. Rubén revisa. (plan 13–16 dic)
 - [ ] **F2-S09** Pruebas del origen: respuesta, invalidación perdida, borde que no está. Corren solas. Rubén revisa. (plan 17–19 dic)
@@ -208,26 +221,30 @@ Cuando cada nodo ya escucha en su dirección (después de F2-J02), el cliente de
 - [ ] **F2-S16** Disclosure de uso de IA, en el formato de la metodología, si se usó un asistente. Rubén revisa que lo que él usó también esté declarado. (plan 20–22 dic)
 - [ ] **F2-S17** Recorre el código de Rubén y señala comentarios o decisiones que faltan. (plan 23 dic)
 - [ ] **F2-S18** Puede modificar una función del borde o de `STALE_LIMIT` y explicar qué garantía toca. (cierre 25 dic)
-- [ ] **F2-S19** DNS mínimo. Responde el nombre `cdn.ejemplo.com` con una sola IP, según la red desde la que llega la pregunta: cada red es una ciudad y recibe el borde de esa red. Si ese borde no responde, la siguiente respuesta da la IP del otro. No reenvía bytes. La lista de bordes está en su configuración. Rubén revisa. (plan 20–22 dic)
+- [ ] **F2-S19** DNS mínimo. Responde el nombre `cdn.ejemplo.com` con una sola IP, según la red desde la que llega la pregunta: cada red es una ciudad y recibe el borde de esa red. La lista es la de F2-J12, de N bordes. Si el borde de esa red no responde, la siguiente respuesta da la IP de otro borde vivo de esa lista. No reenvía bytes. Rubén revisa. (plan 20–22 dic)
 - [ ] **F2-S20** El navegador abre `http://cdn.ejemplo.com/<recurso>`. El DNS ya contestó la IP y el navegador no nombra al borde. Un hit no deja línea en el origen. Rubén revisa. (plan 20–22 dic)
+- [ ] **F2-S21** Varios bordes le piden archivos al origen a la vez. El origen garantiza una respuesta por pedido: le devuelve a cada borde el archivo que ese borde pidió, y atender a uno no deja a otro sin respuesta ni le manda el archivo de otro. Si dos piden el mismo, los dos lo reciben. Cada pedido queda en el historial con su `pedido_id`. La prueba corre sola. Depende de F2-S04 y de F2-J11. Rubén revisa. (plan 13–16 dic)
 
 ### Los dos
 
 - [ ] **F2-J01** Un proceso le manda una línea a otro y los dos la anotan. `cifrado = false` está en la configuración. Direcciones en configuración, justificadas como arranque estático. (plan 2–4 dic)
-- [ ] **F2-J02** Miss, bajada y hit, igual que en Ray, con origen, borde y cliente en procesos separados. (plan 5–9 dic)
+- [ ] **F2-J02** Miss, bajada y hit, igual que en Ray, con origen, borde y cliente en procesos separados, sin memoria compartida. El contrato que se observa es el de `docs/contrato.md`. (plan 5–9 dic)
 - [ ] **F2-J03** Sesión del 12: se congela el texto de invalidar y de revalidar. La expulsión se ve en el log. (plan 12 dic)
 - [ ] **F2-J04** Un borde apagado no impide resolver el pedido. Una invalidación perdida queda en el historial. (plan 13–16 dic)
 - [ ] **F2-J05** Partición reproducida: servir dentro de `STALE_LIMIT` y rechazar fuera. (plan 17–19 dic)
-- [ ] **F2-J06** Cada archivo nativo tiene comentario de cabecera y cada función pública tiene su línea de funcionamiento.
+- [ ] **F2-J06** Cada archivo nativo tiene comentario de cabecera: qué responsabilidad tiene y qué no hace. Cada función o tipo público tiene su línea: qué entra, qué sale, y qué hace si el otro nodo no contesta. `docs/codigo.md` describe cada pieza nativa: qué es, dónde está y qué hace. Si esa página no está al día, esta casilla sigue abierta. (plan 24–25 dic)
 - [ ] **F2-J07** Congelado. Después del 23 de diciembre no entra ninguna pieza nueva. Un defecto que impida un escenario de la campaña sí se puede corregir después; una funcionalidad nueva, no. (plan 23 dic)
-- [ ] **F2-J08** Checklist juntos. `docs/diseno-nativo.md` tiene las ocho respuestas revisadas por los dos. TLS sigue en `false`. (plan 24–25 dic)
-- [ ] **F2-J09** Prueba Docker de dos ciudades, antes del congelado. Dos redes, dos bordes, un origen, el DNS y dos navegadores (o dos clientes HTTP), un `docker run` por nodo y sin compose. Cada uno abre `http://cdn.ejemplo.com/<recurso>` y el DNS le da una IP distinta. Un hit no llega al origen. Al apagar el borde de una ciudad, el DNS de esa red pasa a contestar la IP del otro borde y el pedido se resuelve. La evidencia queda en `logs/`. (plan 22 dic)
+- [ ] **F2-J08** Checklist juntos. `docs/diseno-nativo.md` tiene las ocho respuestas revisadas por los dos. TLS sigue en `false`. La corrida nativa arranca sin Ray: no lo importa ni lo deja como dependencia de ejecución. El lector habla con un borde y el borde, si hace falta, con el origen: no hay proxy ni una caché externa. La página de la fase 1 no es la interfaz de esta fase. La corrida de F2-J13 pasa en este checklist. (plan 24–25 dic)
+- [ ] **F2-J09** Prueba Docker de dos ciudades, antes del congelado. Dos redes, dos bordes, un origen, el DNS y dos navegadores (o dos clientes HTTP), un `docker run` por nodo y sin compose. Cada uno abre `http://cdn.ejemplo.com/<recurso>` y el DNS le da una IP distinta. Un hit no llega al origen. Al apagar el borde de una ciudad, el DNS de esa red pasa a contestar la IP de otro borde vivo y el pedido se resuelve. La evidencia queda en `logs/`. Es el caso N=2 con DNS. El caso general, con N y M de la configuración, es F2-J13. (plan 22 dic)
 - [ ] **F2-J10** Publicar sin pasar por la caché. `PUT` de un archivo nuevo contra la dirección del origen, luego `GET` por un borde: el cliente lo recibe (`miss` y `guarda`). `PUT` de otro contenido: el origen invalida y el siguiente `GET` por el borde trae la versión nueva. `DELETE` en el origen: el borde deja de servir la copia vieja. Un `PUT` o `DELETE` dirigido al borde no modifica el archivo. (plan 12 dic)
-- [ ] **F2-J11** Decisión de pedidos simultáneos, escrita en `docs/decisiones.md` al abrir el HTTP y cerrada por los dos. O la función de caché se llama de a una y el siguiente pedido espera, en el borde y en el origen, o dos pedidos entran juntos y quedan protegidas la lista de copias, el orden LRU y la versión. Rubén la aplica en F2-R03 y Samy en F2-S04. (plan 5–9 dic, antes del congelado del 23)
+- [ ] **F2-J11** Decisión de pedidos simultáneos, escrita en `docs/decisiones.md` al abrir el HTTP y cerrada por los dos. O la función de caché se llama de a una y el siguiente pedido espera, en el borde y en el origen, o dos pedidos entran juntos y quedan protegidas la lista de copias, el orden LRU y la versión. Rubén la aplica en F2-R03 y Samy en F2-S04. La opción que se elija tiene que dejar pasar F2-R16, F2-S21 y F2-J13. Escribir la decisión no cierra esas casillas. (plan 5–9 dic, antes del congelado del 23)
+- [ ] **F2-J12** Arranque de un origen, N bordes y M clientes. N y M se leen de la configuración. El código no trae escrito que la red es de dos bordes y un cliente. Un guion levanta esa topología en procesos separados. La lista de bordes que usan la invalidación (F2-S06) y el DNS (F2-S19) es esta. (plan 10–12 dic)
+- [ ] **F2-J13** Corrida de las tres pautas, antes del congelado. Con el arranque de F2-J12 se usa N=3 y M=4, y el mismo arranque acepta otros valores. Al menos dos clientes van al mismo borde, piden archivos distintos a la vez y cada uno recibe el suyo (F2-R16). Los tres bordes le piden al origen a la vez y cada uno recibe el suyo (F2-S21). Los clientes abren `GET` contra la dirección de su borde. La evidencia queda en `logs/`, un `pedido_id` por pedido, sin cruce de archivos. (plan 20–22 dic)
+- [ ] **F2-J14** En `docs/decisiones.md`, para el sistema nativo: la política concreta de selección, la política de expulsión, el valor de `STALE_LIMIT`, qué se considera «el origen no responde», cómo se simula una invalidación perdida, y por qué la lista de los N bordes puede ser estática. Las filas de F2-R08 y F2-S11 no sustituyen estas líneas si no las nombran. Los dos las leen. (plan 22 dic)
 
 ### Cierre de la fase 2
 
-La fase queda lista cuando F2-R01–R15, F2-S01–S20 y F2-J01–J11 están en `[x]`.
+La fase queda lista cuando F2-R01–R16, F2-S01–S21 y F2-J01–J14 están en `[x]`. Con eso quedan verdes las tres pautas de topología y de pedidos a la vez.
 
 Queda fuera de este cierre: TLS, una segunda política de expulsión, cifrado propio, anycast, un balanceador que reenvíe los bytes y las fichas de la campaña.
 
@@ -256,7 +273,7 @@ qué queda sin saber
 
 La recuperación se describe como es. Si al reiniciar un borde la caché está vacía porque solo vivía en memoria, la ficha dice eso: el primer pedido después del reinicio es un miss.
 
-Para la entrega final tienen que funcionar dos casos a la vez. Varios clientes le piden al mismo borde en el mismo momento, y ese borde le contesta a cada uno. Varios bordes le piden al origen en el mismo momento, y el origen le contesta a cada uno. En los dos, cada pedido se sigue en el historial por su `pedido_id`, sin mezclar la respuesta de uno con la de otro. Cómo se consigue eso queda decidido en F2-J11; aquí solo se comprueba.
+Para la entrega final tienen que estar verdes las tres pautas de la fase 2: un origen, N bordes y M clientes; varios clientes a la vez en un mismo borde, y cada uno recibe el archivo que pidió; varios bordes a la vez contra el origen, y el origen le devuelve a cada uno el suyo. El historial no mezcla un `pedido_id` con el archivo de otro. Eso ya se construyó en F2-J12, F2-R16, F2-S21 y F2-J13. Aquí no se diseña de nuevo: F3-J01 deja la predicción el 26 y F3-J05 corre esa corrida otra vez el 30. Si falla por un defecto, se corrige y se anota en la ficha. No se cambia la decisión de F2-J11.
 
 ### Rubén — cuatro fichas
 
@@ -280,12 +297,12 @@ Para la entrega final tienen que funcionar dos casos a la vez. Varios clientes l
 - [ ] **F3-S02** Ficha de borde caído: un borde no responde y el pedido se resuelve por otro. Evidencia en `logs/`. Rubén revisa. (plan 26 dic)
 - [ ] **F3-S03** Ficha de borde que reinicia: qué conserva y qué pierde al volver, según el diseño real del 25. Rubén revisa. (plan 27 dic)
 - [ ] **F3-S04** Ficha de invalidación perdida: el borde que no recibió el aviso sigue con la copia vieja hasta revalidar o expirar. Rubén revisa. (plan 27 dic)
-- [ ] **F3-S05** Ficha de pedido repetido y dos clientes: el mismo `pedido_id` no corrompe la versión, y dos clientes le piden a la vez al mismo borde. Rubén revisa. (plan 28 dic)
+- [ ] **F3-S05** Ficha de pedido repetido y varios clientes en un borde: el mismo `pedido_id` no corrompe la versión. Varios clientes, conectados a la vez a ese borde, piden archivos y cada uno recibe el archivo que pidió. El historial no cruza un `pedido_id` con el archivo de otro. Rubén revisa. (plan 28 dic)
 
 ### Samy — documentos
 
 - [ ] **F3-S06** Apertura de `docs/comparacion-ray-nativo.md` y filas de complejidad, mecanismos explícitos, dependencias, arranque y dificultad de depurar. Rubén revisa. (plan 29 dic)
-- [ ] **F3-S07** En `docs/garantias.md`: qué está garantizado sobre selección, invalidación y duplicados, y qué no. Rubén revisa. (plan 29 dic)
+- [ ] **F3-S07** En `docs/garantias.md`: qué está garantizado sobre selección, invalidación y duplicados, y qué no. También qué está garantizado cuando varios clientes piden a la vez en un borde y cuando varios bordes piden a la vez al origen: cada uno recibe el archivo que pidió. Rubén revisa. (plan 29 dic)
 - [ ] **F3-S08** En `docs/informe.md`: cómo repetir sus cuatro fichas, y el párrafo que enlaza contrato, diseño y campaña. Rubén revisa. (plan 29 dic)
 - [ ] **F3-S09** Disclosure de IA dejado por escrito en el formato de la metodología. Rubén revisa el suyo. (plan 29 dic)
 - [ ] **F3-S10** Lee las fichas de Rubén. (plan 28–29 dic)
@@ -294,15 +311,15 @@ Para la entrega final tienen que funcionar dos casos a la vez. Varios clientes l
 
 ### Los dos
 
-- [ ] **F3-J01** Las predicciones de las ocho fichas están escritas antes de observar el escenario. (plan 26 dic)
+- [ ] **F3-J01** Las predicciones de las ocho fichas y la de la corrida de F3-J05 están escritas antes de observar el escenario. (plan 26 dic)
 - [ ] **F3-J02** Las ocho fichas están en `docs/campana/`, con evidencia en `logs/`. Si una corrida falló por un defecto, el arreglo queda anotado en esa ficha. (plan 28 dic)
-- [ ] **F3-J03** `docs/comparacion-ray-nativo.md`, `docs/garantias.md` y `docs/informe.md` leídos por los dos. El informe dice cómo correr la campaña en una máquina local. (plan 29–30 dic)
+- [ ] **F3-J03** `docs/comparacion-ray-nativo.md`, `docs/garantias.md` y `docs/informe.md` leídos por los dos. El informe dice cómo correr la campaña en una máquina local, incluido el comando de la corrida de F3-J05. (plan 29–30 dic)
 - [ ] **F3-J04** `cifrado` sigue en `false`. El código nuevo respecto al 25 de diciembre son solo correcciones anotadas en la ficha correspondiente.
-- [ ] **F3-J05** Entrega final: funcionan los dos casos a la vez, según la decisión de F2-J11. Varios clientes hablan con el mismo borde en el mismo momento y cada uno recibe su respuesta. Varios bordes hablan con el origen en el mismo momento y cada uno recibe la suya. La evidencia queda en `logs/` y en `docs/campana/`. (plan 30 dic)
+- [ ] **F3-J05** Entrega final de las tres pautas, sobre el sistema congelado. Se vuelve a correr F2-J13. Un origen, N bordes y M clientes. En un mismo borde, varios clientes piden a la vez y cada uno recibe el archivo que pidió. Los bordes piden al origen a la vez y el origen le devuelve a cada uno el archivo que pidió. Cada `pedido_id` queda separado en el historial. La ficha está en `docs/campana/` con los campos de esta fase, y la evidencia en `logs/`. La predicción de esa ficha salió el 26 (F3-J01). (plan 30 dic)
 
 ### Cierre de la fase 3
 
-La fase queda lista cuando F3-R01–R10, F3-S01–S12 y F3-J01–J05 están en `[x]`.
+La fase queda lista cuando F3-R01–R10, F3-S01–S12 y F3-J01–J05 están en `[x]`. F3-J05 es la que deja verdes, sobre el sistema ya congelado, las tres pautas de topología y de pedidos a la vez.
 
 Si el 30 no cierra, el 31 se usa para cerrar esta fase y TLS no empieza.
 
