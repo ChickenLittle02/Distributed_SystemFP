@@ -56,7 +56,8 @@ actores y lanza el pedido. Ese script no es un nodo del sistema.
   nodo será un programa que se arranca a mano con su dirección y puerto.
 - **Cómo viaja el mensaje**: `responder.remote` serializa los argumentos y el resultado
   (incluidos los bytes del archivo) y los mueve entre procesos. En la fase 2 eso es
-  `enviar`/`recibir` sobre TCP con un formato de texto.
+  HTTP, con la biblioteca del lenguaje: quien lee hace `GET /<recurso>` al borde y el
+  borde, si hace falta, al origen. Es la decisión del 20 nov.
 - **Qué pasa si el origen muere**: la llamada lanza `RayActorError`. En la fase 2 eso es un
   socket que no abre o un `recv` que vence.
 - **Quién sabe dónde está el origen**: el handle del actor que recibe el borde al crearse.

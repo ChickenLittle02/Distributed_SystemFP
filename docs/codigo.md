@@ -1,6 +1,6 @@
-# Código del repositorio
+# Código de la fase 1
 
-Mapa de lo que hay escrito: qué es, dónde está y qué hace. Quien implementa una pieza actualiza esta página en la misma sentada. Si el código cambió y esta página no, la tarea sigue abierta.
+Mapa de lo que hay escrito en `fase1/`: qué es, dónde está y qué hace. Quien implementa una pieza de esta fase actualiza esta página en la misma sentada. Si el código cambió y esta página no, la tarea sigue abierta. El código nativo se mapa en `docs/fase2/codigo.md`.
 
 Los comentarios dentro de cada archivo siguen siendo obligatorios. Esta página no los sustituye: es el índice para saber qué hay y dónde mirar.
 

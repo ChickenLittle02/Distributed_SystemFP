@@ -1,0 +1,220 @@
+// Package transporte es el único sitio que abre un socket.
+//
+// Responsabilidad: una conexión TCP en claro entre dos direcciones ya
+// escritas. Marcar hace un solo Dial. Enviar escribe el mensaje una vez.
+// Recibir lee un mensaje. El plazo cubre ese intento entero. Si la
+// conexión se corta o el plazo vence, se devuelve el fallo y no se vuelve
+// a marcar ni se reenvía.
+//
+// No hace: no cifra, no resuelve nombres, no sigue redirecciones, no lee
+// HTTP_PROXY, no elige borde, no reintenta y no interpreta el mensaje. Los
+// bytes son opacos: HTTP, la caché y el historial viven en otro paquete.
+// cifrado sigue en false. TLS, si entra, será aquí y todavía no está.
+package transporte
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"time"
+)
+
+const maxMensaje = 16 << 20
+
+// ErrPlazo: el plazo no es un fallo del otro nodo. Hay que dar un plazo mayor que cero.
+var ErrPlazo = errors.New("el plazo tiene que ser mayor que cero")
+
+// ErrDireccion: no se marcó. La dirección tiene que ser una IP literal y un puerto.
+var ErrDireccion = errors.New("la dirección tiene que ser una IP literal y un puerto")
+
+// ErrGrande: el mensaje no entra en un envío. No es un fallo de red.
+var ErrGrande = errors.New("el mensaje supera el tamaño de un envío")
+
+// Clase es la etiqueta que el historial ya usa: timeout o nodo_caido.
+type Clase string
+
+const (
+	Timeout   Clase = "timeout"
+	NodoCaido Clase = "nodo_caido"
+)
+
+// Fallo es un intento que no se completó. No esconde otro intento detrás.
+type Fallo struct {
+	Clase   Clase
+	Destino string
+	Err     error
+}
+
+func (f *Fallo) Error() string {
+	return string(f.Clase) + " destino=" + f.Destino
+}
+
+func (f *Fallo) Unwrap() error { return f.Err }
+
+// Conexion es un TCP ya marcado, o uno aceptado. Una sola goroutine la usa.
+//
+// Entra: la conexión que devolvió Marcar o Aceptar.
+// Sale: Enviar y Recibir de un mensaje cada vez.
+// Si el otro nodo no contesta: Enviar o Recibir devuelven Fallo y no reenvían.
+type Conexion struct {
+	c       net.Conn
+	destino string
+}
+
+// Oyente espera conexiones en una IP literal. No elige a quién contestar.
+type Oyente struct {
+	l     net.Listener
+	plazo time.Duration
+}
+
+// Marcar abre un TCP hacia destino. Un solo intento.
+//
+// Entra: destino "ip:puerto" (IP literal) y un plazo mayor que cero.
+// Sale: la conexión, con el plazo ya contando desde esta llamada.
+// Si el otro nodo no contesta: conexión rechazada o inalcanzable es
+// nodo_caido; el plazo vencido es timeout. No hay un segundo Dial.
+func Marcar(destino string, plazo time.Duration) (*Conexion, error) {
+	dir, err := direccionLiteral(destino)
+	if err != nil {
+		return nil, err
+	}
+	if plazo <= 0 {
+		return nil, ErrPlazo
+	}
+	limite := time.Now().Add(plazo)
+	// Deadline y FallbackDelay negativo: una sola dirección, sin un segundo
+	// marcado en paralelo y sin esperar otra IP. No hay proxy: Dialer no lee
+	// HTTP_PROXY. No hay redirección: aquí no se lee un código HTTP.
+	marca := net.Dialer{Deadline: limite, FallbackDelay: -1}
+	conn, err := marca.Dial("tcp", dir)
+	if err != nil {
+		return nil, clasificar(dir, err)
+	}
+	_ = conn.SetDeadline(limite)
+	return &Conexion{c: conn, destino: dir}, nil
+}
+
+// Escuchar abre el puerto. Entra: "ip:puerto" literal; el puerto 0 lo elige
+// el sistema. Sale: el oyente. Si el puerto no se puede abrir, el error no
+// es de otro nodo: nadie llegó a contestar.
+func Escuchar(direccion string, plazo time.Duration) (*Oyente, error) {
+	dir, err := direccionLiteral(direccion)
+	if err != nil {
+		return nil, err
+	}
+	if plazo <= 0 {
+		return nil, ErrPlazo
+	}
+	l, err := net.Listen("tcp", dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Oyente{l: l, plazo: plazo}, nil
+}
+
+// Direccion es "ip:puerto" donde este oyente espera.
+func (o *Oyente) Direccion() string { return o.l.Addr().String() }
+
+// Aceptar espera a un nodo que marque y le pone el plazo a esa conexión.
+//
+// Entra: nada. Sale: una Conexion para un Enviar o un Recibir.
+// Si nadie marca, sigue esperando hasta Cerrar. Ese espera no es el plazo
+// del otro nodo: el plazo cuenta desde que la conexión se acepta.
+func (o *Oyente) Aceptar() (*Conexion, error) {
+	conn, err := o.l.Accept()
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(o.plazo))
+	return &Conexion{c: conn, destino: conn.RemoteAddr().String()}, nil
+}
+
+// Cerrar deja de aceptar. Las conexiones ya aceptadas no se cierran aquí.
+func (o *Oyente) Cerrar() error { return o.l.Close() }
+
+// Enviar escribe mensaje una vez, con su largo delante.
+//
+// Entra: los bytes del mensaje, como máximo maxMensaje.
+// Sale: nil si esos bytes quedaron escritos.
+// Si el otro nodo no contesta o corta: Fallo, y no se reenvía.
+func (c *Conexion) Enviar(mensaje []byte) error {
+	if len(mensaje) > maxMensaje {
+		return ErrGrande
+	}
+	frame := make([]byte, 4+len(mensaje))
+	binary.BigEndian.PutUint32(frame[:4], uint32(len(mensaje)))
+	copy(frame[4:], mensaje)
+	return c.escribir(frame)
+}
+
+// Recibir lee un mensaje. Entra: nada. Sale: los bytes, sin el largo.
+//
+// Si el otro nodo no contesta: timeout cuando vence el plazo. Si cierra a
+// medias, nodo_caido. No se pide el mensaje otra vez.
+func (c *Conexion) Recibir() ([]byte, error) {
+	var hdr [4]byte
+	if err := c.leer(hdr[:]); err != nil {
+		return nil, err
+	}
+	n := binary.BigEndian.Uint32(hdr[:])
+	if n > maxMensaje {
+		return nil, ErrGrande
+	}
+	buf := make([]byte, n)
+	if err := c.leer(buf); err != nil {
+		return nil, err
+	}
+	return buf, nil
+}
+
+// Cerrar termina este intento. No abre otro.
+func (c *Conexion) Cerrar() error { return c.c.Close() }
+
+func (c *Conexion) escribir(p []byte) error {
+	for len(p) > 0 {
+		n, err := c.c.Write(p)
+		p = p[n:]
+		if err != nil {
+			return clasificar(c.destino, err)
+		}
+	}
+	return nil
+}
+
+func (c *Conexion) leer(p []byte) error {
+	if len(p) == 0 {
+		return nil
+	}
+	_, err := io.ReadFull(c.c, p)
+	if err != nil {
+		return clasificar(c.destino, err)
+	}
+	return nil
+}
+
+func direccionLiteral(direccion string) (string, error) {
+	host, port, err := net.SplitHostPort(direccion)
+	if err != nil {
+		return "", ErrDireccion
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsValid() {
+		return "", ErrDireccion
+	}
+	if port == "" {
+		return "", ErrDireccion
+	}
+	return net.JoinHostPort(ip.String(), port), nil
+}
+
+func clasificar(destino string, err error) error {
+	clase := NodoCaido
+	var ne net.Error
+	if errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		clase = Timeout
+	}
+	return &Fallo{Clase: clase, Destino: destino, Err: err}
+}

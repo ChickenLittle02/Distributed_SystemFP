@@ -8,7 +8,7 @@ La idea de la tabla es esta: **Ray no decide la caché**. Si la respuesta es `hi
 
 | Llamada | Dónde | Para qué |
 | --- | --- | --- |
-| `ray.init()` / `ray.shutdown()` | `arrancar_*.py`, `escenarios.py`, `checklist.py` | Encender Ray en esta máquina y apagarlo al terminar |
+| `ray.init()` / `ray.shutdown()` | `arrancar_*.py`, `escenarios.py`, `checklist.py`, `interfaz.py` | Encender Ray en esta máquina y apagarlo al terminar |
 | `@ray.remote` sobre una clase | `origen.py`, `borde.py`, `cliente.py` | Cada nodo corre en su propio proceso y conserva lo que guardó entre un pedido y el siguiente |
 | `Clase.remote(...)` | los arranques | Crear ese proceso |
 | `actor.metodo.remote(...)` | el cliente llama al borde, el borde al origen, el origen a los bordes | Mandar un mensaje a otro proceso, con los datos y, si hace falta, con el archivo |

@@ -2,6 +2,8 @@
 
 Cada entrada la escribe quien implementa. La otra persona la revisa y, si no puede explicarla con sus palabras, la pieza sigue abierta.
 
+Este archivo es la fase 1. Las decisiones del diseño nativo están en `docs/fase2/decisiones.md`.
+
 ### 2026-11-16 — STALE_LIMIT provisional de 1 minuto
 
 - Decisión: `STALE_LIMIT = 60` segundos (1 minuto) mientras se desarrolla y se prueba el prototipo.
@@ -259,8 +261,8 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 ### 2026-11-20 — HTTP en los dos canales; publicar solo en el origen
 
 - Decisión: en la fase 2 los dos canales son HTTP, con la biblioteca del lenguaje. El lector abre `GET /<recurso>` en el borde. El borde, si no tiene copia usable, hace `GET /<recurso>` al origen; para revalidar ese `GET` lleva la versión local y, si coincide, la respuesta no trae cuerpo. Quien publica habla solo con el origen: `PUT /<recurso>` crea o reemplaza, `DELETE /<recurso>` borra. El borde rechaza `PUT` y `DELETE`. Tras el cambio, el origen sube la versión e invalida a los bordes. La función de caché no ve el HTTP. No hay proxy ni caché externa.
-- Alternativas consideradas: dejar el canal borde↔origen en el texto de `enviar` / `recibir`; aceptar `PUT` y `DELETE` también en el borde.
-- Por qué esta: es la forma de una CDN. El lector y quien publica se prueban en el navegador. La vía de escritura no pasa por la caché, así que un cliente no sustituye la versión de referencia. La metodología permite una biblioteca normal de HTTP, y el aporte sigue en la caché.
+- Alternativas consideradas: dejar el canal borde↔origen en el texto de `enviar` / `recibir`; aceptar `PUT` y `DELETE` también en el borde; usar gRPC, que es la pila que recomienda el laboratorio de RPC del curso.
+- Por qué esta: es la forma de una CDN, y es lo que usan las cachés de contenido que están en producción. Varnish, nginx, Apache Traffic Server y Squid hablan HTTP. Cloudflare, Fastly, Akamai y CloudFront también: el cliente pide el objeto por HTTP y el borde, si no lo tiene fresco, lo baja del origen por HTTP. La revalidación real es un GET condicional (`If-None-Match` con el ETag) y un `304` sin cuerpo si la versión coincide. Este proyecto hace esa misma forma: `GET` con la versión local y respuesta sin cuerpo. Quien lee abre una URL en el navegador (`http://<borde>/<recurso>` y, más adelante, `http://cdn.ejemplo.com/<recurso>`). Un navegador no abre ahí una llamada gRPC. gRPC sirve para una operación remota entre servicios, que es el laboratorio del curso, no para repartir el archivo. El curso acepta HTTP con JSON si se conservan los experimentos de fallo, así que no hace falta la excepción de gRPC. La biblioteca HTTP solo arma y lee el mensaje. El cliente no es el `Client` por defecto: un solo intento, con plazo, sin proxy y sin seguir redirecciones, como la entrada del 4 dic. La vía de escritura no pasa por la caché, así que un cliente no sustituye la versión de referencia.
 - Qué no resuelve: no hay cuentas ni contraseñas; puede publicar quien alcance la dirección del origen. El `pedido_id` del lector, si no viene, lo crea el borde. El cifrado previsto sigue siendo el canal borde↔origen. Los navegadores permanecen en claro. El código de la fase 1 no cambia.
 - Dónde está en el código: todavía no. Queda en el schedule: F2-S02, F2-S04, F2-S06, F2-S07, F2-R03 y F2-J10.
 - Implementa: Samy (HTTP del origen, `PUT` y `DELETE`) y Rubén (el `GET` del borde hacia el lector y hacia el origen)
@@ -281,7 +283,7 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Decisión: `python3 -m fase1.interfaz` arranca el origen, los dos bordes y una página en `http://127.0.0.1:8765/`, con el servidor de la biblioteca estándar. La página lista `contenido/`. Agregar escribe el archivo y llama a `origen.refrescar`: el origen vuelve a leer el disco y deja la versión al día, sin avisar a los bordes. Modificar y eliminar escriben o borran el archivo y llaman a `origen.invalidar`, que vuelve a leer el disco, actualiza el hash y avisa. La página no llama a `registrar`.
 - Alternativas consideradas: que la página anote ella el historial; avisar también al agregar; usar un framework.
 - Por qué esta: un archivo nuevo no está en ningún borde, así que el aviso no tiene copia que marcar. Modificar y eliminar sí: el borde que la tenía deja de servirla. El historial de ese aviso ya lo escribe `invalidar`.
-- Qué no resuelve: la página no muestra la caché ni pide como cliente (F1-S13 y F1-S14). Un nombre con carpetas se rechaza.
+- Qué no resuelve: un nombre con carpetas se rechaza. La caché de los bordes y el cliente simulado se añadieron el 1 dic (entrada de ese día); el 4 dic Rubén los revisó.
 - Dónde está en el código: `fase1/interfaz.py`; `fase1/origen.py`, métodos `refrescar` y `listar`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
@@ -294,4 +296,4 @@ Cada entrada la escribe quien implementa. La otra persona la revisa y, si no pue
 - Qué no resuelve: la vista no se actualiza sola, así que una copia que expira mientras se mira no cambia hasta recargar. Los dos clientes comparten `logs/cliente.log` y cada uno recuerda por separado qué borde evitó.
 - Dónde está en el código: `fase1/interfaz.py` (`caches`, `pedir`, `arrancar`).
 - Implementa: Samy
-- Revisa: Rubén (pendiente)
+- Revisa: Rubén (4 dic). Observaciones de la revisión: de acuerdo. `caches` llama a `estado()` con espera de 2 s, no a `pedir`, y no usa `registrar`. La tabla muestra recurso, versión y estado (`fresca`, `obsoleta` o `invalidada`); `expira` y `edad_obsoleta`, que `estado()` también devuelve, no se pintan. Un borde que no contesta sale como «No responde». `pedir` elige el `Cliente` que tiene ese borde primero y llama a `Cliente.pedir`: el `pedido_id`, `solicitud` y `respuesta` los escribe el cliente en `logs/cliente.log`, no la página. La página no llama al origen. Si el borde elegido no responde, el plazo y el paso al otro borde son los del cliente (F1-S07). La página muestra resultado, versión, fuente y `pedido_id`.
