@@ -1,0 +1,60 @@
+// Package cliente: selector de fuente y cliente de la fase 2 (F2-S08).
+//
+// Selector (este archivo). Responsabilidad: dar el orden en que se prueban
+// los bordes y recordar cuál no respondió para dejarlo al final un rato.
+// Política (igual que fase 1, docs/decisiones.md «Política de selección»):
+// orden fijo de la lista de configuración; el que no respondió va al final
+// evitar segundos; nunca se descarta un borde. No hace: no llama a nadie, no
+// decide hit/miss/obsoleto y no habla con el origen.
+package cliente
+
+import (
+	"sync"
+	"time"
+)
+
+// Selector es seguro para varias goroutines (varios pedidos del mismo cliente).
+type Selector struct {
+	bordes  []string
+	evitar  time.Duration
+	ahora   func() time.Time
+	mu      sync.Mutex
+	evitado map[string]time.Time
+}
+
+// NuevoSelector recibe los nombres de los bordes en orden de preferencia y
+// cuánto se evita un borde que no respondió.
+func NuevoSelector(bordes []string, evitar time.Duration) *Selector {
+	return &Selector{bordes: append([]string(nil), bordes...), evitar: evitar, ahora: time.Now, evitado: map[string]time.Time{}}
+}
+
+// Orden devuelve el orden para este pedido: los bordes sin castigo en el
+// orden fijo, luego los castigados.
+func (s *Selector) Orden() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ahora := s.ahora()
+	var buenos, malos []string
+	for _, b := range s.bordes {
+		if s.evitado[b].After(ahora) {
+			malos = append(malos, b)
+		} else {
+			buenos = append(buenos, b)
+		}
+	}
+	return append(buenos, malos...)
+}
+
+// NoRespondio manda el borde al final durante el tiempo de evitar.
+func (s *Selector) NoRespondio(borde string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.evitado[borde] = s.ahora().Add(s.evitar)
+}
+
+// Respondio le devuelve su lugar al borde (aunque haya contestado rechaza).
+func (s *Selector) Respondio(borde string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.evitado, borde)
+}

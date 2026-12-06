@@ -1,0 +1,80 @@
+// Package registro es el historial compartido de la fase 2 (F2-S01).
+//
+// Responsabilidad: la única función que escribe líneas de operación, con el
+// formato del README («Registro de operaciones»): hora, nodo, pedido=<id>,
+// operación y pares clave=valor en el orden en que se pasan. Cada línea va a
+// <logs>/<nodo>.log y a la consola del proceso.
+//
+// No hace: no decide hit, miss ni invalidación, no abre sockets y no guarda
+// el contenido de los archivos. Nadie más escribe en logs/.
+package registro
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Dato es un par clave=valor de la línea.
+type Dato struct {
+	Clave string
+	Valor any
+}
+
+// D arma un Dato: registro.D("recurso", "apunte.txt").
+func D(clave string, valor any) Dato { return Dato{clave, valor} }
+
+var (
+	mu      sync.Mutex
+	carpeta = "logs"
+	// consola es donde se repite cada línea; nil la silencia (pruebas).
+	consola io.Writer = os.Stdout
+)
+
+// Configurar fija la carpeta del historial. Entra: la ruta (vacía no cambia
+// nada). Sale: nada.
+func Configurar(ruta string) {
+	mu.Lock()
+	defer mu.Unlock()
+	if ruta != "" {
+		carpeta = ruta
+	}
+}
+
+// Consola cambia el destino de la copia en pantalla; nil la apaga.
+func Consola(w io.Writer) {
+	mu.Lock()
+	defer mu.Unlock()
+	consola = w
+}
+
+// Registrar anota una operación.
+//
+// Entra: nodo, pedido_id, operación y los datos en orden.
+// Sale: la línea escrita, sin salto de línea final.
+// Si el otro nodo no contesta: no aplica, esta función no habla con nadie.
+// Un cerrojo hace que las líneas de varias goroutines no se mezclen.
+func Registrar(nodo, pedidoID, operacion string, datos ...Dato) string {
+	partes := []string{time.Now().Format("15:04:05.000"), nodo, "pedido=" + pedidoID, operacion}
+	for _, d := range datos {
+		partes = append(partes, fmt.Sprintf("%s=%v", d.Clave, d.Valor))
+	}
+	linea := strings.Join(partes, " ")
+
+	mu.Lock()
+	defer mu.Unlock()
+	_ = os.MkdirAll(carpeta, 0o755)
+	f, err := os.OpenFile(filepath.Join(carpeta, nodo+".log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err == nil {
+		_, _ = f.WriteString(linea + "\n")
+		_ = f.Close()
+	}
+	if consola != nil {
+		_, _ = fmt.Fprintln(consola, linea)
+	}
+	return linea
+}

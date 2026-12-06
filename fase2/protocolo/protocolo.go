@@ -1,0 +1,176 @@
+// Package protocolo es el HTTP de los dos canales de la fase 2 (F2-S02):
+// los nombres que viajan (cabeceras, resultados, rutas) y cómo un mensaje
+// HTTP completo viaja como bytes por fase2/transporte.
+//
+// Canales (docs/fase2/decisiones.md, «HTTP sobre enviar/recibir»):
+//
+//	lector  → borde    GET /<recurso>              net/http del borde (F2-R03)
+//	borde   → origen   GET /<recurso>              Pedir → transporte; X-Version-Local revalida
+//	publica → origen   PUT|DELETE /<recurso>       net/http del origen
+//	origen  → borde    POST /_invalidar/<recurso>  Pedir → transporte
+//
+// Respuestas del origen a un GET: 200 con archivo y X-Version; 304 sin
+// cuerpo con X-Misma=si si la versión local coincide; 404 con
+// X-Resultado=file_doesnt_exist. Respuestas del borde al lector: 200 con
+// X-Resultado hit|miss|sirve_obsoleta, 404 file_doesnt_exist, 503 rechaza.
+// Respuesta del borde a un aviso: 200 si lo aplicó, 202 si lo recibió y no lo
+// aplicó (aviso perdido simulado); sin respuesta es timeout o nodo_caido.
+//
+// Responsabilidad: Pedir (lado que llama) y Servir (lado que atiende) entre
+// nodos. No hace: no abre sockets (lo hace transporte), no reintenta, no
+// sigue redirecciones, no usa proxy y no decide caché, versión ni registro.
+package protocolo
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
+)
+
+// Cabeceras del proyecto.
+const (
+	CabPedidoID     = "X-Pedido-Id"
+	CabVersion      = "X-Version"
+	CabVersionLocal = "X-Version-Local"
+	CabMisma        = "X-Misma"
+	CabResultado    = "X-Resultado"
+	CabBordes       = "X-Bordes-Avisados"
+)
+
+// Resultados del contrato (docs/contrato.md).
+const (
+	Hit             = "hit"
+	Miss            = "miss"
+	SirveObsoleta   = "sirve_obsoleta"
+	Rechaza         = "rechaza"
+	FileDoesntExist = "file_doesnt_exist"
+)
+
+// RutaInvalidar es el prefijo de la ruta del aviso de invalidación.
+const RutaInvalidar = "/_invalidar/"
+
+// maxCuerpo limita lo que se lee de un cuerpo (igual que transporte).
+const maxCuerpo = 16 << 20
+
+// Respuesta es lo que volvió de un Pedir.
+type Respuesta struct {
+	Estado    int
+	Cabeceras http.Header
+	Cuerpo    []byte
+}
+
+// NuevoPedidoID devuelve un identificador corto (6 hex) para un pedido.
+func NuevoPedidoID() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Pedir manda un mensaje HTTP a otro nodo por transporte y lee su respuesta.
+//
+// Entra: destino "ip:puerto" literal, plazo (>0), método, ruta (con "/"),
+// cabeceras (las vacías se omiten) y cuerpo (puede ser nil).
+// Sale: la respuesta, o un error. Si el otro nodo no contesta, el error es
+// *transporte.Fallo con clase timeout o nodo_caido; no se reintenta.
+func Pedir(destino string, plazo time.Duration, metodo, ruta string, cab map[string]string, cuerpo []byte) (*Respuesta, error) {
+	var lector io.Reader
+	if cuerpo != nil {
+		lector = bytes.NewReader(cuerpo)
+	}
+	req, err := http.NewRequest(metodo, "http://"+destino+ruta, lector)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range cab {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	var buf bytes.Buffer
+	if err := req.Write(&buf); err != nil {
+		return nil, err
+	}
+	con, err := transporte.Marcar(destino, plazo)
+	if err != nil {
+		return nil, err
+	}
+	defer con.Cerrar()
+	if err := con.Enviar(buf.Bytes()); err != nil {
+		return nil, err
+	}
+	datos, err := con.Recibir()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(datos)), req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	c, err := io.ReadAll(io.LimitReader(resp.Body, maxCuerpo))
+	if err != nil {
+		return nil, err
+	}
+	return &Respuesta{Estado: resp.StatusCode, Cabeceras: resp.Header, Cuerpo: c}, nil
+}
+
+// Servir atiende el oyente: por cada conexión aceptada (una goroutine cada
+// una) lee un mensaje, lo pasa al manejador y devuelve su respuesta.
+//
+// Entra: el oyente de transporte y el http.Handler (el mismo que usa el
+// servidor net/http del nodo). Sale: cuando el oyente se cierra.
+// Si el otro nodo no contesta o manda basura: la conexión se cierra sin
+// respuesta; el manejador no se llama.
+func Servir(o *transporte.Oyente, h http.Handler) {
+	for {
+		con, err := o.Aceptar()
+		if err != nil {
+			return
+		}
+		go atender(con, h)
+	}
+}
+
+func atender(con *transporte.Conexion, h http.Handler) {
+	defer con.Cerrar()
+	datos, err := con.Recibir()
+	if err != nil {
+		return
+	}
+	req, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(datos)))
+	if err != nil {
+		return
+	}
+	rec := &grabadora{cab: http.Header{}, estado: http.StatusOK}
+	h.ServeHTTP(rec, req)
+	resp := &http.Response{
+		StatusCode:    rec.estado,
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        rec.cab,
+		Body:          io.NopCloser(bytes.NewReader(rec.cuerpo.Bytes())),
+		ContentLength: int64(rec.cuerpo.Len()),
+	}
+	var out bytes.Buffer
+	if err := resp.Write(&out); err != nil {
+		return
+	}
+	_ = con.Enviar(out.Bytes())
+}
+
+// grabadora es un http.ResponseWriter que guarda la respuesta en memoria.
+type grabadora struct {
+	cab    http.Header
+	estado int
+	cuerpo bytes.Buffer
+}
+
+func (g *grabadora) Header() http.Header         { return g.cab }
+func (g *grabadora) WriteHeader(estado int)      { g.estado = estado }
+func (g *grabadora) Write(p []byte) (int, error) { return g.cuerpo.Write(p) }

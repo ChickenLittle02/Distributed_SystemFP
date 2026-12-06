@@ -1,0 +1,17 @@
+{
+  "origen_http": "127.0.0.1:8000",
+  "origen_canal": "127.0.0.1:8100",
+  "bordes": [
+    {"nombre": "borde-1", "direccion": "127.0.0.1:8001", "canal": "127.0.0.1:8101"},
+    {"nombre": "borde-2", "direccion": "127.0.0.1:8002", "canal": "127.0.0.1:8102"},
+    {"nombre": "borde-3", "direccion": "127.0.0.1:8003", "canal": "127.0.0.1:8103"}
+  ],
+  "clientes": 4,
+  "ttl_segundos": 30,
+  "stale_limit_segundos": 60,
+  "timeout_segundos": 2,
+  "evitar_borde_segundos": 10,
+  "cifrado": false,
+  "contenido": "contenido",
+  "logs": "logs"
+}
