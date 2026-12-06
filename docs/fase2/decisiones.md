@@ -28,3 +28,44 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/transporte/transporte.go`. Las pruebas están en `transporte_test.go`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+
+
+### 2026-12-06 — HTTP sobre `enviar/recibir`; el origen tiene dos oyentes
+
+- Decisión: el mensaje entre nodos es un mensaje HTTP/1.1 completo (`Request.Write` / `http.ReadResponse`) llevado como bytes por `fase2/transporte`. El origen tiene dos oyentes con el mismo `http.Handler`: `protocolo.Servir` sobre `transporte` (los bordes) y `net/http` (quien publica con `PUT` y `DELETE`, y `curl`). Cada borde tendrá lo mismo: `direccion` para el lector y `canal` para los avisos del origen (lista en `fase2/config.json`).
+- Alternativas consideradas: solo `transporte` y un programa propio para publicar; que los bordes usen `http.Client` contra el origen (lo prohíbe F2-R02: reintentos, redirecciones, proxy).
+- Por qué esta: el tablero pide que el `GET` borde→origen salga por `enviar/recibir` y que quien publica hable HTTP. Un manejador compartido evita dos lógicas. `net/http` como servidor del lector y del que publica sí está permitido (F2-R03 y F2-S02).
+- Qué no resuelve: `net/http` abre sus propios sockets para esos dos oyentes, así que «`transporte` es el único que abre un socket» vale entre nodos y no para el servidor de lectores. Rubén debe confirmar que el borde expone `canal` y responde `200` (aplicó) o `202` (recibió y no aplicó) al aviso.
+- Dónde está en el código: `fase2/protocolo`, `fase2/origen`, `fase2/cmd/origen`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-06 — Origen: versión, `PUT` y aviso
+
+- Decisión: la versión de un recurso es un entero que empieza en 1 y sube cuando el hash del disco cambia (igual que `docs/decisiones.md`, «Hash del contenido»), y siempre que llega un `PUT` o un `DELETE`. El aviso va a todos los bordes de la lista, en paralelo, con el plazo de la configuración y sin reintento. Códigos: `200` aplicó, `202` recibió y no aplicó, sin respuesta es `timeout` o `nodo_caido`. La línea `invalidar` separa `bordes=` (aplicaron), `perdido=` y `sin_respuesta=`. La respuesta de `PUT`/`DELETE` espera a los avisos y lleva `X-Bordes-Avisados`.
+- Alternativas consideradas: avisar uno a uno (un borde colgado retrasa a los demás); contestar al `PUT` antes de avisar; reintentar el aviso.
+- Por qué esta: el aviso sin timeout era la observación de mi revisión del 20 nov (fase 1). En paralelo, un borde mudo cuesta un plazo y no N. Esperar a los avisos deja el resultado visible en el `PUT`. No hay reintento: lo decide el que llama y la revalidación corrige al borde que no se enteró.
+- Qué no resuelve: las versiones viven en memoria y se pierden al reiniciar el origen (un borde con versión 5 y un origen que vuelve a 1 puede creer que coincide; mismo límite que la fase 1). Sin cierre de F2-J11 con Rubén.
+- Dónde está en el código: `fase2/origen/origen.go`, `invalidar`, `put`, `delete`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-06 — Pedidos simultáneos en el origen (propuesta para F2-J11)
+
+- Decisión: varios pedidos entran a la vez. Un cerrojo protege la tabla de versiones y cada lectura o escritura de disco junto con su versión, para que archivo y versión no se separen. No se sostiene mientras se manda el archivo ni mientras se avisa a los bordes. Es la opción «a la vez con la versión protegida» de F2-J11.
+- Alternativas consideradas: llamar de a uno y el siguiente espera (un borde lento bloquea a todos); un cerrojo por recurso (más complejo sin ganancia a N=3).
+- Por qué esta: cumple F2-S21 y F2-J13 sin rechazar conexiones. `TestVariosBordesAlaVezCadaUnoElSuyo` corre con `-race`.
+- Qué no resuelve: F2-J11 es de los dos. Falta que Rubén decida lo mismo para la lista de copias y el LRU del borde.
+- Dónde está en el código: `Origen.mu` en `fase2/origen/origen.go`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-06 — El cliente solo habla con bordes
+
+- Decisión: el selector da un orden entre bordes. El origen no está en la lista de fuentes del cliente, aunque F2-S08 diga «borde caído, otro borde, origen». El `rechaza` de un borde no es final; el final lo anota el cliente. El `GET` usa un `http.Client` propio: `Timeout`, `Proxy` nulo, sin keep-alive (así la biblioteca no repite un `GET` sobre una conexión cortada) y `CheckRedirect` que no sigue.
+- Alternativas consideradas: dejar que el cliente pida al origen cuando todos los bordes fallan.
+- Por qué esta: `docs/contrato.md`: «No habla con el origen» y `rechaza` llega al agotar los bordes. Un cliente que rodee al borde también rodea el `STALE_LIMIT`.
+- Qué no resuelve: si Rubén y yo queremos el origen como última fuente hay que cambiar el contrato y esta entrada.
+- Dónde está en el código: `fase2/cliente`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
