@@ -1,11 +1,11 @@
 // Package config lee la configuración de arranque de la fase 2 (F2-J01, F2-J12).
 //
 // Responsabilidad: direcciones, lista de bordes (de largo N), número de
-// clientes (M), TTL, STALE_LIMIT, plazo y carpetas. Es el «arranque
-// estático»: la lista de miembros está escrita aquí, nadie la descubre.
-// No hace: no abre sockets y no deja escrito cuántos bordes hay.
-// Variables de entorno P20_TTL y P20_STALE_LIMIT (segundos) acortan los
-// tiempos en una corrida, como en la fase 1 (README).
+// clientes (M), TTL, STALE_LIMIT, capacidad, plazo y carpetas. Es el
+// «arranque estático»: la lista de miembros está escrita aquí, nadie la
+// descubre. No hace: no abre sockets y no deja escrito cuántos bordes hay.
+// Variables de entorno P20_TTL, P20_STALE_LIMIT (segundos) y P20_CAPACIDAD
+// acortan una corrida, como en la fase 1 (README).
 package config
 
 import (
@@ -34,6 +34,8 @@ type Config struct {
 	Clientes    int     `json:"clientes"`
 	TTL         float64 `json:"ttl_segundos"`
 	StaleLimit  float64 `json:"stale_limit_segundos"`
+	Capacidad   int     `json:"capacidad"` // copias por borde; 0 queda en 2
+	Expulsion   string  `json:"expulsion"` // solo LRU; FIFO no entra
 	Timeout     float64 `json:"timeout_segundos"`
 	EvitarBorde float64 `json:"evitar_borde_segundos"`
 	Cifrado     bool    `json:"cifrado"`
@@ -41,8 +43,9 @@ type Config struct {
 	Logs        string  `json:"logs"`
 }
 
-// Cargar lee el JSON, aplica P20_TTL y P20_STALE_LIMIT y valida.
+// Cargar lee el JSON, aplica P20_TTL, P20_STALE_LIMIT y P20_CAPACIDAD, y valida.
 // Entra: la ruta del archivo. Sale: la configuración o un error.
+// Capacidad vacía queda en 2. Expulsión vacía queda en LRU.
 func Cargar(ruta string) (*Config, error) {
 	b, err := os.ReadFile(ruta)
 	if err != nil {
@@ -57,6 +60,15 @@ func Cargar(ruta string) (*Config, error) {
 	}
 	if v, ok := entorno("P20_STALE_LIMIT"); ok {
 		c.StaleLimit = v
+	}
+	if v, ok := entornoEntero("P20_CAPACIDAD"); ok {
+		c.Capacidad = v
+	}
+	if c.Capacidad == 0 {
+		c.Capacidad = 2
+	}
+	if c.Expulsion == "" {
+		c.Expulsion = "LRU"
 	}
 	return &c, c.Validar()
 }
@@ -73,6 +85,10 @@ func (c *Config) Validar() error {
 		return errors.New("timeout_segundos tiene que ser mayor que cero")
 	case c.OrigenHTTP == "" || c.OrigenCanal == "":
 		return errors.New("faltan las direcciones del origen")
+	case c.Capacidad < 1:
+		return errors.New("capacidad tiene que ser al menos 1")
+	case c.Expulsion != "LRU":
+		return errors.New("la política de expulsión es LRU; FIFO no entra mientras el núcleo no esté verde")
 	}
 	vistos := map[string]bool{}
 	for _, b := range c.Bordes {
@@ -100,5 +116,14 @@ func entorno(nombre string) (float64, bool) {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil && v > 0
+}
+
+func entornoEntero(nombre string) (int, bool) {
+	s := os.Getenv(nombre)
+	if s == "" {
+		return 0, false
+	}
+	v, err := strconv.Atoi(s)
 	return v, err == nil && v > 0
 }
