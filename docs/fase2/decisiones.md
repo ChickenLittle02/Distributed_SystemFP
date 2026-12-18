@@ -79,6 +79,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`Pedir`, `Borde.mu`). El ejecutable es `fase2/cmd/borde`. Las pruebas están en `fase2/borde/borde_test.go`. Qué comprueba cada una, y la corrida del 10 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (18 dic). Observaciones de la revisión: de acuerdo. `Pedir` no ve el HTTP y el cerrojo se suelta durante la bajada, igual que el origen en F2-J11. Corrida con procesos reales, el origen de Samy (`fase2/cmd/origen`) y `borde-1` con `P20_TTL=3`: `miss`/`guarda`, `hit` sin línea en el origen, `PUT` al borde 405, origen apagado `nodo_caido` → `rechaza`. Dos observaciones para más adelante: (1) un `304` sin `X-Misma=si` o un `200` sin versión se anotan `nodo_caido`, aunque el origen sí contestó; con F2-R06 eso serviría una copia obsoleta con el origen vivo, mejor otra causa (`respuesta_invalida`); (2) cada `hit` clona los bytes y `guardar` los clona dos veces: con el archivo de 1 GB de F2-J17 son 2–3 GB por pedido, a tener en cuenta en F2-R23.
 
 ### 2026-12-10 — Expulsión LRU, capacidad 2, y los tres estados de la copia
 
@@ -89,6 +90,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`orden`, `guardar`, `MarcarInvalidada`, `copia.estado`). `capacidad` y `expulsion` en `fase2/config.json` y `fase2/config/config.go`. Qué comprueba cada prueba, y la segunda corrida del 10 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (18 dic). Observaciones de la revisión: de acuerdo. En la corrida real, con capacidad 2 y tres archivos, `expulsion … politica=LRU` saca la menos usada y el `hit` deja la copia al final; FIFO lo rechaza la configuración.
 
 ### 2026-12-10 — El borde aplica el aviso y revalida la copia obsoleta
 
@@ -101,6 +103,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`Avisos`, `PerderAvisos`, `Pedir`, `renovar`). El oyente del canal está en `fase2/cmd/borde/main.go`. Las pruebas están en `fase2/borde/borde_test.go`. Qué comprueba cada una, y la tercera corrida del 10 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (18 dic). Observaciones de la revisión: el aviso y la revalidación cumplen; en la corrida real, con el origen de Samy, el `PUT` deja `invalidacion_recibida`, el pedido siguiente es `miss causa=invalidada` con la versión 2, el `304` da `revalida renovo=si` y `hit`, y el `DELETE` termina en `file_doesnt_exist` y `borra`. **Queda un fallo, y F2-R05 sigue en `[~]` hasta corregirlo:** si mientras la revalidación espera al origen otro pedido expulsa la copia, o llega un aviso que la marca, el `304` cae en `renovar`, que no encuentra copia usable y devuelve `rechaza causa=revalida_sin_copia` con el origen vivo. Contradice `docs/contrato.md` («`rechaza` llega solo después de agotar las fuentes»; si el origen contesta, el lector ve `miss`). Reproducido con dos pruebas (copia vencida, origen frenado; en una se marca la copia, en la otra se pide otro nombre con capacidad 1): las dos terminan en `rechaza`. Propuesta: en ese caso, `renovar` baja el archivo entero sin `X-Version-Local` y entrega `miss`. Puede entrar con F2-R19, que ya rehace `Pedir`.
 
 ### 2026-12-17 — Colapsar la bajada del mismo nombre
 
