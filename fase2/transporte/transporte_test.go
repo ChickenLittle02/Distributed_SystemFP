@@ -128,6 +128,56 @@ func TestCortarNoReabre(t *testing.T) {
 	}
 }
 
+func TestMensajeMayorQue16MiBViajaEntero(t *testing.T) {
+	oyente := escuchar(t)
+	defer oyente.Cerrar()
+	cuerpo := make([]byte, 17<<20)
+	for i := range cuerpo {
+		cuerpo[i] = byte(i)
+	}
+	cuerpo[0] = 0
+	cuerpo[1] = 0xff
+	hecho := make(chan struct{})
+	go func() {
+		defer close(hecho)
+		c, err := oyente.Aceptar()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Cerrar()
+		msg, err := c.Recibir()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if len(msg) != len(cuerpo) || msg[0] != 0 || msg[1] != 0xff || msg[len(msg)-1] != cuerpo[len(cuerpo)-1] {
+			t.Errorf("llegaron %d bytes, se esperaban %d", len(msg), len(cuerpo))
+			return
+		}
+		if err := c.Enviar([]byte("listo")); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	c, err := transporte.Marcar(oyente.Direccion(), 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Cerrar()
+	if err := c.Enviar(cuerpo); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Recibir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(resp) != "listo" {
+		t.Fatalf("respuesta %q", resp)
+	}
+	<-hecho
+}
+
 func TestNoResuelveNombresNiPlazoCero(t *testing.T) {
 	if _, err := transporte.Marcar("localhost:9", time.Second); !errors.Is(err, transporte.ErrDireccion) {
 		t.Fatalf("localhost: %v", err)

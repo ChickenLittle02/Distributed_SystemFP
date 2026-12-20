@@ -1,0 +1,254 @@
+// volumen.go vuelca y carga el mapa de la caché (F2-R24).
+//
+// El volumen no atiende pedidos. En cada guarda, cada expulsión y cada
+// aviso se escribe mapa.json. Al arrancar, Nuevo lo lee a memoria.
+// Reconciliar recorre los nombres contra siguiente, un GET por nombre,
+// un intento. Si siguiente calla, se deja lo cargado y el pase termina.
+package borde
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro"
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
+)
+
+const archivoMapa = "mapa.json"
+
+type discoAviso struct {
+	Version int  `json:"version"`
+	Borrado bool `json:"borrado"`
+}
+
+type discoCopia struct {
+	Version    int       `json:"version"`
+	Hash       string    `json:"hash"`
+	Bytes      []byte    `json:"bytes"`
+	Expira     time.Time `json:"expira"`
+	Invalidada bool      `json:"invalidada"`
+	Ausente    bool      `json:"ausente"`
+}
+
+type discoMapa struct {
+	Orden  []string              `json:"orden"`
+	Copias map[string]discoCopia `json:"copias"`
+	Avisos map[string]discoAviso `json:"avisos"`
+}
+
+// cargarVolumen lee mapa.json a memoria. Sin volumen, o sin archivo, no hace nada.
+// Si el archivo no se puede leer, el nodo arranca vacío.
+func (b *Borde) cargarVolumen() {
+	if b.volumen == "" {
+		return
+	}
+	ruta := filepath.Join(b.volumen, archivoMapa)
+	datos, err := os.ReadFile(ruta)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			registro.Registrar(b.nombre, "arranque", "volumen_error",
+				registro.D("causa", "lectura"), registro.D("ruta", ruta))
+		}
+		return
+	}
+	var disco discoMapa
+	if err := json.Unmarshal(datos, &disco); err != nil {
+		registro.Registrar(b.nombre, "arranque", "volumen_error",
+			registro.D("causa", "formato"), registro.D("ruta", ruta))
+		return
+	}
+	b.mu.Lock()
+	vistos := map[string]bool{}
+	poner := func(nombre string) {
+		d, ok := disco.Copias[nombre]
+		if !ok || vistos[nombre] {
+			return
+		}
+		vistos[nombre] = true
+		c := &copia{
+			recurso: nombre, version: d.Version, bytes: clonar(d.Bytes),
+			expira: d.Expira, invalidada: d.Invalidada, ausente: d.Ausente,
+		}
+		if !c.ausente {
+			if h, err := hex.DecodeString(d.Hash); err == nil && len(h) == 32 {
+				copy(c.hash[:], h)
+			} else {
+				c.hash = sha256.Sum256(c.bytes)
+			}
+		}
+		b.copias[nombre] = b.orden.PushBack(c)
+	}
+	for _, nombre := range disco.Orden {
+		poner(nombre)
+	}
+	for nombre := range disco.Copias {
+		poner(nombre)
+	}
+	for nombre, av := range disco.Avisos {
+		b.avisos[nombre] = avisoVisto{version: av.Version, borrado: av.Borrado}
+	}
+	n := len(b.copias)
+	b.mu.Unlock()
+	registro.Registrar(b.nombre, "arranque", "carga_volumen",
+		registro.D("copias", n), registro.D("ruta", ruta))
+}
+
+// volcar escribe el mapa al volumen. Sin volumen, no hace nada.
+// El cerrojo del mapa se toma solo para copiar; el disco se escribe fuera.
+func (b *Borde) volcar() {
+	if b.volumen == "" {
+		return
+	}
+	b.volMu.Lock()
+	defer b.volMu.Unlock()
+
+	b.mu.Lock()
+	disco := discoMapa{
+		Copias: map[string]discoCopia{},
+		Avisos: map[string]discoAviso{},
+	}
+	for el := b.orden.Front(); el != nil; el = el.Next() {
+		c := el.Value.(*copia)
+		disco.Orden = append(disco.Orden, c.recurso)
+		disco.Copias[c.recurso] = discoCopia{
+			Version: c.version, Hash: hex.EncodeToString(c.hash[:]),
+			Bytes: clonar(c.bytes), Expira: c.expira,
+			Invalidada: c.invalidada, Ausente: c.ausente,
+		}
+	}
+	for nombre, av := range b.avisos {
+		disco.Avisos[nombre] = discoAviso{Version: av.version, Borrado: av.borrado}
+	}
+	b.mu.Unlock()
+
+	if err := os.MkdirAll(b.volumen, 0o755); err != nil {
+		registro.Registrar(b.nombre, "volumen", "volumen_error",
+			registro.D("causa", "carpeta"), registro.D("ruta", b.volumen))
+		return
+	}
+	datos, err := json.Marshal(disco)
+	if err != nil {
+		registro.Registrar(b.nombre, "volumen", "volumen_error", registro.D("causa", "formato"))
+		return
+	}
+	tmp := filepath.Join(b.volumen, archivoMapa+".tmp")
+	ruta := filepath.Join(b.volumen, archivoMapa)
+	if err := os.WriteFile(tmp, datos, 0o644); err != nil {
+		registro.Registrar(b.nombre, "volumen", "volumen_error",
+			registro.D("causa", "escritura"), registro.D("ruta", tmp))
+		return
+	}
+	if err := os.Rename(tmp, ruta); err != nil {
+		registro.Registrar(b.nombre, "volumen", "volumen_error",
+			registro.D("causa", "rename"), registro.D("ruta", ruta))
+	}
+}
+
+// Reconciliar recorre las copias cargadas contra siguiente.
+//
+// Entra: nada. Sale: nada. Sin volumen, no llama a nadie.
+// Misma versión y mismo hash: la copia se queda; el vencimiento guardado
+// decide si está fresca. Versión mayor, otro hash o un borrado: se tira.
+// Si siguiente calla: anota timeout o nodo_caido con destino=siguiente,
+// deja lo que queda y no reintenta. El próximo miss lo vuelve a intentar.
+func (b *Borde) Reconciliar() {
+	if b.volumen == "" {
+		return
+	}
+	b.mu.Lock()
+	nombres := make([]string, 0, len(b.copias))
+	type vista struct {
+		version int
+		hash    [32]byte
+		ausente bool
+	}
+	vistas := map[string]vista{}
+	for nombre, el := range b.copias {
+		c := el.Value.(*copia)
+		nombres = append(nombres, nombre)
+		vistas[nombre] = vista{version: c.version, hash: c.hash, ausente: c.ausente}
+	}
+	destino := b.cfg.HaciaArriba()
+	plazo := b.cfg.Plazo()
+	b.mu.Unlock()
+
+	cambio := false
+pase:
+	for _, nombre := range nombres {
+		v := vistas[nombre]
+		cab := map[string]string{protocolo.CabPedidoID: "arranque"}
+		if !v.ausente && v.version >= 1 {
+			cab[protocolo.CabVersionLocal] = strconv.Itoa(v.version)
+		}
+		resp, err := protocolo.Pedir(destino, plazo, http.MethodGet, "/"+nombre, cab, nil)
+		if err != nil {
+			clase := string(transporte.NodoCaido)
+			var f *transporte.Fallo
+			if errors.As(err, &f) {
+				clase = string(f.Clase)
+			}
+			registro.Registrar(b.nombre, "arranque", clase, registro.D("destino", "siguiente"))
+			registro.Registrar(b.nombre, "arranque", "reconcilia",
+				registro.D("recurso", nombre), registro.D("resultado", "calla"))
+			break pase
+		}
+		switch resp.Estado {
+		case http.StatusNotModified:
+			registro.Registrar(b.nombre, "arranque", "reconcilia",
+				registro.D("recurso", nombre), registro.D("resultado", "misma"),
+				registro.D("version", v.version))
+		case http.StatusOK:
+			version, mal := strconv.Atoi(resp.Cabeceras.Get(protocolo.CabVersion))
+			hash := sha256.Sum256(resp.Cuerpo)
+			if mal == nil && version == v.version && hash == v.hash && !v.ausente {
+				registro.Registrar(b.nombre, "arranque", "reconcilia",
+					registro.D("recurso", nombre), registro.D("resultado", "misma"),
+					registro.D("version", v.version))
+				continue
+			}
+			causa := "otra"
+			if v.ausente {
+				causa = "aparecio"
+			}
+			b.tirarCargada(nombre, causa)
+			cambio = true
+		case http.StatusNotFound:
+			if v.ausente {
+				registro.Registrar(b.nombre, "arranque", "reconcilia",
+					registro.D("recurso", nombre), registro.D("resultado", "ausente"))
+				continue
+			}
+			b.tirarCargada(nombre, "borrado")
+			cambio = true
+		default:
+			registro.Registrar(b.nombre, "arranque", "nodo_caido",
+				registro.D("destino", "siguiente"), registro.D("causa", "estado_"+strconv.Itoa(resp.Estado)))
+			registro.Registrar(b.nombre, "arranque", "reconcilia",
+				registro.D("recurso", nombre), registro.D("resultado", "calla"))
+			break pase
+		}
+	}
+	if cambio {
+		b.volcar()
+	}
+}
+
+// tirarCargada saca una copia que siguiente ya no confirma.
+func (b *Borde) tirarCargada(nombre, causa string) {
+	b.mu.Lock()
+	if el, ok := b.copias[nombre]; ok {
+		b.sacar(el)
+	}
+	b.mu.Unlock()
+	registro.Registrar(b.nombre, "arranque", "reconcilia",
+		registro.D("recurso", nombre), registro.D("resultado", "tira"),
+		registro.D("causa", causa))
+}

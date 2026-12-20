@@ -1,17 +1,25 @@
-// Package config lee la configuración de arranque de la fase 2 (F2-J01, F2-J12).
+// Package config lee la configuración de arranque de la fase 2 (F2-J01, F2-J12, F2-R15, F2-R22, F2-R23, F2-R24).
 //
 // Responsabilidad: direcciones, lista de bordes (de largo N), número de
-// clientes (M), TTL, STALE_LIMIT, capacidad, plazo y carpetas. Es el
-// «arranque estático»: la lista de miembros está escrita aquí, nadie la
-// descubre. No hace: no abre sockets y no deja escrito cuántos bordes hay.
+// clientes (M), TTL, STALE_LIMIT, ttl de la marca de ausencia, capacidad,
+// plazo, carpetas, `siguiente`, `respaldo` y `volumen`. Es el «arranque
+// estático»: la lista de miembros está escrita aquí, nadie la descubre.
+// Cada caché pide a `siguiente`. `siguiente` vacía, en una caché, cae en
+// `origen_canal` para la corrida plana. `respaldo` lo lee solo el nodo
+// pegado al origen; este paquete no elige entre los dos. `volumen` vacía
+// quiere decir que el nodo arranca sin copias. No hace: no abre sockets
+// y no deja escrito cuántos bordes hay.
 // Variables de entorno P20_TTL, P20_STALE_LIMIT (segundos) y P20_CAPACIDAD
-// acortan una corrida, como en la fase 1 (README).
+// acortan una corrida, como en la fase 1 (README). P20_ESCUCHA, si es una
+// IP literal, cambia solo el host donde este proceso abre el socket.
 package config
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"time"
@@ -26,26 +34,41 @@ type Borde struct {
 	Canal string `json:"canal"`
 }
 
+// Intermedia es la caché de un paquete. No atiende clientes.
+// Canal: ahí entran el GET de los bordes y el aviso del origen.
+// Siguiente: a quién le pide ella; vacía usa origen_canal.
+type Intermedia struct {
+	Nombre    string `json:"nombre"`
+	Canal     string `json:"canal"`
+	Siguiente string `json:"siguiente"`
+}
+
 // Config es la configuración completa.
 type Config struct {
-	OrigenHTTP  string  `json:"origen_http"`  // publicar (PUT/DELETE) y GET, net/http
-	OrigenCanal string  `json:"origen_canal"` // bordes → origen, por transporte
-	Bordes      []Borde `json:"bordes"`
-	Clientes    int     `json:"clientes"`
-	TTL         float64 `json:"ttl_segundos"`
-	StaleLimit  float64 `json:"stale_limit_segundos"`
-	Capacidad   int     `json:"capacidad"` // copias por borde; 0 queda en 2
-	Expulsion   string  `json:"expulsion"` // solo LRU; FIFO no entra
-	Timeout     float64 `json:"timeout_segundos"`
-	EvitarBorde float64 `json:"evitar_borde_segundos"`
-	Cifrado     bool    `json:"cifrado"`
-	Contenido   string  `json:"contenido"`
-	Logs        string  `json:"logs"`
+	OrigenHTTP  string     `json:"origen_http"`  // publicar (PUT/DELETE) y GET, net/http
+	OrigenCanal string     `json:"origen_canal"` // canal del origen, por transporte
+	Siguiente   string     `json:"siguiente"`    // a quién pide el borde; vacía usa origen_canal
+	Respaldo    string     `json:"respaldo"`     // par del primario; lo usa F2-R17
+	Jerarquia   bool       `json:"jerarquia"`    // true: el borde pide a la intermedia
+	Intermedia  Intermedia `json:"intermedia"`
+	Bordes      []Borde    `json:"bordes"`
+	Clientes    int        `json:"clientes"`
+	TTL         float64    `json:"ttl_segundos"`
+	StaleLimit  float64    `json:"stale_limit_segundos"`
+	TTLAusencia float64    `json:"ttl_ausencia_segundos"` // 404 recordado; 0 queda en 10
+	Capacidad   int        `json:"capacidad"`             // bytes por caché; 0 queda en 160
+	Expulsion   string     `json:"expulsion"`             // solo LRU; FIFO no entra
+	Timeout     float64    `json:"timeout_segundos"`
+	EvitarBorde float64    `json:"evitar_borde_segundos"`
+	Cifrado     bool       `json:"cifrado"`
+	Contenido   string     `json:"contenido"`
+	Logs        string     `json:"logs"`
+	Volumen     string     `json:"volumen"` // carpeta del mapa; vacía arranca vacío
 }
 
 // Cargar lee el JSON, aplica P20_TTL, P20_STALE_LIMIT y P20_CAPACIDAD, y valida.
 // Entra: la ruta del archivo. Sale: la configuración o un error.
-// Capacidad vacía queda en 2. Expulsión vacía queda en LRU.
+// Capacidad vacía queda en 160 bytes. Expulsión vacía queda en LRU.
 func Cargar(ruta string) (*Config, error) {
 	b, err := os.ReadFile(ruta)
 	if err != nil {
@@ -65,7 +88,10 @@ func Cargar(ruta string) (*Config, error) {
 		c.Capacidad = v
 	}
 	if c.Capacidad == 0 {
-		c.Capacidad = 2
+		c.Capacidad = 160
+	}
+	if c.TTLAusencia == 0 {
+		c.TTLAusencia = 10
 	}
 	if c.Expulsion == "" {
 		c.Expulsion = "LRU"
@@ -85,6 +111,8 @@ func (c *Config) Validar() error {
 		return errors.New("timeout_segundos tiene que ser mayor que cero")
 	case c.OrigenHTTP == "" || c.OrigenCanal == "":
 		return errors.New("faltan las direcciones del origen")
+	case c.Jerarquia && (c.Intermedia.Nombre == "" || c.Intermedia.Canal == ""):
+		return errors.New("jerarquia pide nombre y canal de la intermedia")
 	case c.Capacidad < 1:
 		return errors.New("capacidad tiene que ser al menos 1")
 	case c.Expulsion != "LRU":
@@ -103,10 +131,109 @@ func (c *Config) Validar() error {
 // Plazo es el timeout de un intento hacia otro nodo.
 func (c *Config) Plazo() time.Duration { return segundos(c.Timeout) }
 
-// ParaTTL, ParaStale y ParaEvitar devuelven los tiempos como Duration.
+// DireccionEscucha es la IP y el puerto donde este proceso abre el socket.
+//
+// Entra: una dirección "ip:puerto" de la configuración.
+// Sale: esa misma dirección, o "P20_ESCUCHA:puerto" si esa variable es
+// una IP literal. En Docker vale 0.0.0.0: así el puerto publicado llega
+// al proceso. Quien marca a otro nodo sigue usando la IP de la
+// configuración, no esta dirección de escucha.
+// Si el otro nodo no contesta: no aplica.
+func DireccionEscucha(dir string) string {
+	host := os.Getenv("P20_ESCUCHA")
+	if host == "" {
+		return dir
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsValid() {
+		return dir
+	}
+	_, puerto, err := net.SplitHostPort(dir)
+	if err != nil || puerto == "" {
+		return dir
+	}
+	return net.JoinHostPort(ip.String(), puerto)
+}
+
+// HaciaArriba es la dirección a la que esta caché hace el GET.
+//
+// Entra: nada; lee siguiente y, si está vacía, origen_canal.
+// Sale: una IP literal, o vacío si no hay ninguna de las dos.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
+func (c *Config) HaciaArriba() string {
+	if c.Siguiente != "" {
+		return c.Siguiente
+	}
+	return c.OrigenCanal
+}
+
+// SiguienteDelBorde es a quién pide un borde.
+//
+// Entra: nada. Sale: el canal de la intermedia si jerarquia, si no HaciaArriba.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) SiguienteDelBorde() string {
+	if c.Jerarquia && c.Intermedia.Canal != "" {
+		return c.Intermedia.Canal
+	}
+	return c.HaciaArriba()
+}
+
+// SiguienteDeIntermedia es a quién pide la intermedia.
+//
+// Entra: nada. Sale: intermedia.siguiente, o origen_canal si esa está vacía.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) SiguienteDeIntermedia() string {
+	if c.Intermedia.Siguiente != "" {
+		return c.Intermedia.Siguiente
+	}
+	return c.OrigenCanal
+}
+
+// DestinosAviso es a quién avisa el origen.
+//
+// Entra: nada. Sale: la intermedia sola si jerarquia; si no, la lista de bordes.
+// Si el otro nodo no contesta: no aplica; el aviso lo manda el origen.
+func (c *Config) DestinosAviso() []Borde {
+	if c.Jerarquia && c.Intermedia.Canal != "" {
+		nombre := c.Intermedia.Nombre
+		if nombre == "" {
+			nombre = "intermedia"
+		}
+		return []Borde{{Nombre: nombre, Canal: c.Intermedia.Canal}}
+	}
+	return c.Bordes
+}
+
+// ParaBorde copia la configuración con siguiente ya resuelta para un borde.
+//
+// Entra: nada. Sale: una copia; el original no se toca.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) ParaBorde() *Config {
+	cp := *c
+	cp.Siguiente = c.SiguienteDelBorde()
+	return &cp
+}
+
+// ParaIntermedia copia la configuración con siguiente ya resuelta para la intermedia.
+//
+// Entra: nada. Sale: una copia; el original no se toca.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) ParaIntermedia() *Config {
+	cp := *c
+	cp.Siguiente = c.SiguienteDeIntermedia()
+	return &cp
+}
+
+// ParaTTL, ParaStale, ParaEvitar y ParaTTLAusencia devuelven los tiempos como Duration.
 func (c *Config) ParaTTL() time.Duration    { return segundos(c.TTL) }
 func (c *Config) ParaStale() time.Duration  { return segundos(c.StaleLimit) }
 func (c *Config) ParaEvitar() time.Duration { return segundos(c.EvitarBorde) }
+func (c *Config) ParaTTLAusencia() time.Duration {
+	if c.TTLAusencia <= 0 {
+		return 10 * time.Second
+	}
+	return segundos(c.TTLAusencia)
+}
 
 func segundos(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
 

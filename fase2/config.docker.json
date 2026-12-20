@@ -1,0 +1,29 @@
+{
+  "origen_http": "172.28.0.10:8000",
+  "origen_canal": "172.28.0.10:8100",
+  "siguiente": "172.28.0.10:8100",
+  "respaldo": "",
+  "jerarquia": false,
+  "intermedia": {
+    "nombre": "intermedia",
+    "canal": "172.28.0.14:8104",
+    "siguiente": "172.28.0.10:8100"
+  },
+  "bordes": [
+    {"nombre": "borde-1", "direccion": "172.28.0.21:8001", "canal": "172.28.0.21:8101"},
+    {"nombre": "borde-2", "direccion": "172.28.0.22:8002", "canal": "172.28.0.22:8102"},
+    {"nombre": "borde-3", "direccion": "172.28.0.23:8003", "canal": "172.28.0.23:8103"}
+  ],
+  "clientes": 4,
+  "ttl_segundos": 30,
+  "stale_limit_segundos": 60,
+  "ttl_ausencia_segundos": 10,
+  "capacidad": 160,
+  "expulsion": "LRU",
+  "timeout_segundos": 2,
+  "evitar_borde_segundos": 10,
+  "cifrado": false,
+  "contenido": "contenido",
+  "logs": "logs",
+  "volumen": "volumen"
+}

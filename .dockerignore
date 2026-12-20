@@ -1,0 +1,14 @@
+.git
+.gitignore
+fase1
+docs
+logs
+volumen
+*.pdf
+*.tex
+*.md
+borde
+ai_use.md
+requirements.txt
+contenido
+Decisiones_Conciliar_Profe.md

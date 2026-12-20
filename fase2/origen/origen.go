@@ -5,8 +5,9 @@
 //
 //	GET /<recurso>     200 con archivo y X-Version; con X-Version-Local igual
 //	                   a la actual, 304 sin cuerpo (revalidación); 404 si no existe.
-//	PUT /<recurso>     crea o reemplaza, sube la versión e invalida a los bordes.
-//	DELETE /<recurso>  borra, sube la versión e invalida a los bordes.
+//	PUT /<recurso>     crea o reemplaza, sube la versión e invalida a quien
+//	                   tiene debajo: los bordes, o la intermedia si jerarquia.
+//	DELETE /<recurso>  borra, sube la versión e invalida igual.
 //
 // El mismo manejador se sirve por net/http (quien publica) y por
 // protocolo.Servir sobre transporte (los bordes).
@@ -23,7 +24,6 @@ package origen
 import (
 	"crypto/sha256"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -41,7 +41,10 @@ import (
 // Nombre es el nodo del historial (logs/origen.log).
 const Nombre = "origen"
 
-const maxCuerpo = 16 << 20
+// maxCuerpo es el mismo tope que protocolo.MaxCuerpo: un PUT de 1 GB
+// o más entra entero. Si pasa, se responde 413 y no se escribe un
+// archivo recortado. El cuerpo no se mira para ver si es texto.
+const maxCuerpo = protocolo.MaxCuerpo
 
 type estado struct {
 	version int
@@ -149,8 +152,12 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 }
 
 func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso string) {
-	cuerpo, err := io.ReadAll(io.LimitReader(r.Body, maxCuerpo))
+	cuerpo, err := protocolo.LeerCuerpo(r.Body, maxCuerpo)
 	if err != nil {
+		if errors.Is(err, protocolo.ErrCuerpoGrande) {
+			http.Error(w, "cuerpo demasiado grande", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "cuerpo ilegible", http.StatusBadRequest)
 		return
 	}
@@ -209,21 +216,23 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// invalidar avisa a todos los bordes de la lista de configuración, cada uno
-// en su goroutine y con el plazo de la configuración (F2-S06).
+// invalidar avisa a quien tiene debajo: la lista de bordes, o la
+// intermedia si jerarquia (F2-S06, F2-R22). Cada uno en su goroutine y
+// con el plazo de la configuración.
 //
 // Entra: pedido, recurso, versión nueva y si el recurso se borró.
-// Sale: los bordes que aplicaron el aviso (200), en orden de lista.
-// Si el otro nodo no contesta: anota timeout o nodo_caido y ese borde no
+// Sale: los nodos que aplicaron el aviso (200), en orden de lista.
+// Si el otro nodo no contesta: anota timeout o nodo_caido y ese nodo no
 // entra en bordes=; si contesta 202 (recibió y no aplicó) entra en perdido=.
-// No reintenta: un borde que no se enteró lo averigua al revalidar.
+// No reintenta: un nodo que no se enteró lo averigua al revalidar.
 func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []string {
 	type res struct {
 		nombre, clase string // clase: aplicado | perdido | sin_respuesta
 	}
-	salida := make([]res, len(o.cfg.Bordes))
+	destinos := o.cfg.DestinosAviso()
+	salida := make([]res, len(destinos))
 	var wg sync.WaitGroup
-	for i, b := range o.cfg.Bordes {
+	for i, b := range destinos {
 		wg.Add(1)
 		go func(i int, b config.Borde) {
 			defer wg.Done()

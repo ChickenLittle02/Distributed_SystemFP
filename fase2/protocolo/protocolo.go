@@ -26,6 +26,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -55,8 +56,14 @@ const (
 // RutaInvalidar es el prefijo de la ruta del aviso de invalidación.
 const RutaInvalidar = "/_invalidar/"
 
-// maxCuerpo limita lo que se lee de un cuerpo (igual que transporte).
-const maxCuerpo = 16 << 20
+// MaxCuerpo es el tope de un cuerpo HTTP. 2 GiB cubre el archivo de
+// 1 GB o más de F2-J17. El mensaje entero, con cabeceras, cabe en
+// transporte.MaxMensaje. Un cuerpo más grande no se recorta: Pedir
+// devuelve error. Los bytes no se miran para ver si son texto.
+const MaxCuerpo = 2 << 30
+
+// ErrCuerpoGrande: el cuerpo supera MaxCuerpo. No es un fallo de red.
+var ErrCuerpoGrande = errors.New("el cuerpo supera el tamaño de un envío")
 
 // Respuesta es lo que volvió de un Pedir.
 type Respuesta struct {
@@ -113,11 +120,28 @@ func Pedir(destino string, plazo time.Duration, metodo, ruta string, cab map[str
 		return nil, err
 	}
 	defer resp.Body.Close()
-	c, err := io.ReadAll(io.LimitReader(resp.Body, maxCuerpo))
+	c, err := LeerCuerpo(resp.Body, MaxCuerpo)
 	if err != nil {
 		return nil, err
 	}
 	return &Respuesta{Estado: resp.StatusCode, Cabeceras: resp.Header, Cuerpo: c}, nil
+}
+
+// LeerCuerpo lee un cuerpo HTTP como bytes, hasta tope.
+//
+// Entra: el lector del cuerpo y el tope en bytes.
+// Sale: los bytes enteros, o error si no se pudieron leer o si pasan
+// del tope. No recorta: un archivo de 1 GB o más llega entero o falla.
+// Si el otro nodo no contesta: el error es de lectura, no un reintento.
+func LeerCuerpo(r io.Reader, tope int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, tope+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > tope {
+		return nil, ErrCuerpoGrande
+	}
+	return b, nil
 }
 
 // Servir atiende el oyente: por cada conexión aceptada (una goroutine cada

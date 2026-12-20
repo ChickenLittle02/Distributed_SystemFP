@@ -1,7 +1,9 @@
 package origen
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -224,5 +226,37 @@ func TestVariosBordesAlaVezCadaUnoElSuyo(t *testing.T) {
 		if !strings.Contains(string(log), fmt.Sprintf("pedido=b%d-%d responde recurso=f%d.txt version=1", i, vueltas-1, i)) {
 			t.Fatalf("falta la línea del pedido b%d-%d", i, vueltas-1)
 		}
+	}
+}
+
+// Un PUT binario se guarda y el GET devuelve los mismos bytes, también
+// el 0 y el 0xff. No se interpreta como texto.
+func TestPutYGetBinarioNoSeTrataComoTexto(t *testing.T) {
+	_, srv, dir := montar(t)
+	datos := []byte{0, 1, 0xff, 'a', 0, '\n', 0xfe}
+	req, err := http.NewRequest(http.MethodPut, srv.URL+"/bloque.bin", bytes.NewReader(datos))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("PUT binario: %d", r.StatusCode)
+	}
+	enDisco, err := os.ReadFile(filepath.Join(dir, "contenido", "bloque.bin"))
+	if err != nil || !bytes.Equal(enDisco, datos) {
+		t.Fatalf("disco: %v %v", enDisco, err)
+	}
+	gr, err := http.Get(srv.URL + "/bloque.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gr.Body.Close()
+	cuerpo, err := io.ReadAll(gr.Body)
+	if err != nil || gr.StatusCode != 200 || !bytes.Equal(cuerpo, datos) {
+		t.Fatalf("GET binario: %d %v %v", gr.StatusCode, cuerpo, err)
 	}
 }

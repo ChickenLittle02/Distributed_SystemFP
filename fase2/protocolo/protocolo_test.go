@@ -1,6 +1,7 @@
 package protocolo
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"testing"
@@ -48,6 +49,41 @@ func TestSinCuerpo304(t *testing.T) {
 	r, err := Pedir(dir, time.Second, "GET", "/a.txt", map[string]string{CabVersionLocal: "3"}, nil)
 	if err != nil || r.Estado != 304 || len(r.Cuerpo) != 0 || r.Cabeceras.Get(CabMisma) != "si" {
 		t.Fatalf("304: %+v %v", r, err)
+	}
+}
+
+func TestCuerpoBinarioMayorQue16MiB(t *testing.T) {
+	cuerpo := make([]byte, 17<<20)
+	for i := range cuerpo {
+		cuerpo[i] = byte(i)
+	}
+	cuerpo[0], cuerpo[1] = 0, 0xff
+	dir := servidor(t, func(w http.ResponseWriter, r *http.Request) {
+		b, err := LeerCuerpo(r.Body, MaxCuerpo)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.WriteHeader(200)
+		_, _ = w.Write(b)
+	})
+	r, err := Pedir(dir, 10*time.Second, "PUT", "/bloque.bin", nil, cuerpo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Estado != 200 || !bytes.Equal(r.Cuerpo, cuerpo) {
+		t.Fatalf("cuerpo: estado %d largo %d", r.Estado, len(r.Cuerpo))
+	}
+}
+
+func TestLeerCuerpoNoRecorta(t *testing.T) {
+	_, err := LeerCuerpo(bytes.NewReader([]byte("abcd")), 3)
+	if err != ErrCuerpoGrande {
+		t.Fatalf("tenía que fallar sin recortar: %v", err)
+	}
+	b, err := LeerCuerpo(bytes.NewReader([]byte{0, 0xff, 'a'}), 3)
+	if err != nil || !bytes.Equal(b, []byte{0, 0xff, 'a'}) {
+		t.Fatalf("bytes: %v %v", b, err)
 	}
 }
 

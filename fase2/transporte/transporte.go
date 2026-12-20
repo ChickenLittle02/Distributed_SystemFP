@@ -22,7 +22,11 @@ import (
 	"time"
 )
 
-const maxMensaje = 16 << 20
+// MaxMensaje es el tope de un envío. Cabe un cuerpo de 1 GiB o más
+// (F2-R15, F2-J17) y las cabeceras HTTP que lo envuelven. El largo
+// delante del mensaje es uint32, así que el tope cabe en esos 4 bytes.
+// Los bytes no se interpretan: un 0 o un 0xff viajan igual que una letra.
+const MaxMensaje = 2<<30 + 1<<20
 
 // ErrPlazo: el plazo no es un fallo del otro nodo. Hay que dar un plazo mayor que cero.
 var ErrPlazo = errors.New("el plazo tiene que ser mayor que cero")
@@ -137,11 +141,11 @@ func (o *Oyente) Cerrar() error { return o.l.Close() }
 
 // Enviar escribe mensaje una vez, con su largo delante.
 //
-// Entra: los bytes del mensaje, como máximo maxMensaje.
+// Entra: los bytes del mensaje, como máximo MaxMensaje.
 // Sale: nil si esos bytes quedaron escritos.
 // Si el otro nodo no contesta o corta: Fallo, y no se reenvía.
 func (c *Conexion) Enviar(mensaje []byte) error {
-	if len(mensaje) > maxMensaje {
+	if len(mensaje) > MaxMensaje {
 		return ErrGrande
 	}
 	frame := make([]byte, 4+len(mensaje))
@@ -160,7 +164,7 @@ func (c *Conexion) Recibir() ([]byte, error) {
 		return nil, err
 	}
 	n := binary.BigEndian.Uint32(hdr[:])
-	if n > maxMensaje {
+	if n > MaxMensaje {
 		return nil, ErrGrande
 	}
 	buf := make([]byte, n)

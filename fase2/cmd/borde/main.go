@@ -1,9 +1,19 @@
-// Comando borde: arranca un borde nativo (F2-R03, F2-R05). El lector abre
-// GET /<recurso> en la dirección de ese borde. La bajada al origen sale por
-// protocolo.Pedir. El canal de los avisos se escucha aparte, con
-// transporte.Escuchar y protocolo.Servir: ahí entra POST /_invalidar/<recurso>.
-// La caché no abre esos sockets.
+// Comando borde: arranca un borde nativo (F2-R03, F2-R05, F2-R15, F2-R22, F2-R24)
+// o la intermedia (-nombre intermedia). El lector abre GET /<recurso> en la
+// dirección de ese borde. La bajada sale por protocolo.Pedir hacia
+// siguiente. El canal se escucha aparte, con transporte.Escuchar y
+// protocolo.Servir: ahí entra POST /_invalidar/<recurso>. En la
+// intermedia el mismo canal atiende también el GET de los bordes, y no
+// hay dirección de lector. La caché no abre esos sockets y no resuelve
+// nombres: siguiente y canal son IP literales. Si volumen está escrita,
+// cada nodo usa volumen/<nombre>. Nuevo carga el mapa y Reconciliar lo
+// recorre contra siguiente antes de atender. En Docker es un proceso
+// por contenedor: docker run IMAGEN borde -nombre borde-1 -config ...
+// P20_ESCUCHA=0.0.0.0 abre el puerto en todas las interfaces del
+// contenedor; siguiente y canal siguen siendo IP literales.
 // Uso: go run ./fase2/cmd/borde -config fase2/config.json -nombre borde-1
+//
+//	go run ./fase2/cmd/borde -config fase2/config.json -nombre intermedia
 package main
 
 import (
@@ -11,6 +21,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/borde"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
@@ -27,6 +38,26 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	registro.Configurar(cfg.Logs)
+	if cfg.Intermedia.Nombre != "" && *nombre == cfg.Intermedia.Nombre {
+		cfgInter := cfg.ParaIntermedia()
+		cfgInter.Volumen = volumenDe(cfg.Volumen, cfg.Intermedia.Nombre)
+		nodo := borde.Nuevo(cfg.Intermedia.Nombre, cfgInter)
+		nodo.Reconciliar()
+		nodo.ReenviarAvisosA(cfg.Bordes)
+		canal, err := transporte.Escuchar(config.DireccionEscucha(cfg.Intermedia.Canal), cfg.Plazo())
+		if err != nil {
+			log.Fatal(err)
+		}
+		go protocolo.Servir(canal, nodo.Canal())
+		registro.Registrar(cfg.Intermedia.Nombre, "arranque", "listo",
+			registro.D("canal", cfg.Intermedia.Canal),
+			registro.D("escucha", canal.Direccion()),
+			registro.D("siguiente", cfg.SiguienteDeIntermedia()),
+			registro.D("capacidad", cfg.Capacidad), registro.D("expulsion", cfg.Expulsion),
+			registro.D("volumen", cfgInter.Volumen))
+		select {}
+	}
 	var yo config.Borde
 	ok := false
 	for _, b := range cfg.Bordes {
@@ -38,20 +69,37 @@ func main() {
 	if !ok {
 		log.Fatalf("no está %q en la lista de bordes", *nombre)
 	}
-	registro.Configurar(cfg.Logs)
-	nodo := borde.Nuevo(yo.Nombre, cfg)
-	canal, err := transporte.Escuchar(yo.Canal, cfg.Plazo())
+	cfgBorde := cfg.ParaBorde()
+	cfgBorde.Volumen = volumenDe(cfg.Volumen, yo.Nombre)
+	nodo := borde.Nuevo(yo.Nombre, cfgBorde)
+	nodo.Reconciliar()
+	canal, err := transporte.Escuchar(config.DireccionEscucha(yo.Canal), cfg.Plazo())
 	if err != nil {
 		log.Fatal(err)
 	}
 	go protocolo.Servir(canal, nodo.Avisos())
+	httpEscucha := config.DireccionEscucha(yo.Direccion)
 	registro.Registrar(yo.Nombre, "arranque", "listo",
-		registro.D("direccion", yo.Direccion), registro.D("canal", canal.Direccion()),
-		registro.D("origen", cfg.OrigenCanal),
-		registro.D("capacidad", cfg.Capacidad), registro.D("expulsion", cfg.Expulsion))
-	srv := &http.Server{Addr: yo.Direccion, Handler: nodo.Handler()}
+		registro.D("direccion", yo.Direccion), registro.D("escucha", httpEscucha),
+		registro.D("canal", yo.Canal), registro.D("escucha_canal", canal.Direccion()),
+		registro.D("siguiente", cfg.SiguienteDelBorde()),
+		registro.D("capacidad", cfg.Capacidad), registro.D("expulsion", cfg.Expulsion),
+		registro.D("volumen", cfgBorde.Volumen))
+	srv := &http.Server{Addr: httpEscucha, Handler: nodo.Handler()}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}
+}
+
+// volumenDe es la carpeta de este nodo. Vacía: el nodo arranca sin copias.
+//
+// Entra: la carpeta de la configuración y el nombre del nodo.
+// Sale: volumen/<nombre>, o vacío si no hay volumen.
+// Si el otro nodo no contesta: no aplica.
+func volumenDe(raiz, nombre string) string {
+	if raiz == "" {
+		return ""
+	}
+	return filepath.Join(raiz, nombre)
 }
