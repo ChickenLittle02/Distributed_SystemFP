@@ -64,6 +64,13 @@ type Config struct {
 	Contenido   string     `json:"contenido"`
 	Logs        string     `json:"logs"`
 	Volumen     string     `json:"volumen"` // carpeta del mapa; vacía arranca vacío
+
+	// Proceso del respaldo (F2-S22). Respaldo, arriba, es su canal: lo usan
+	// F2-R17 y la réplica de F2-S23. RespaldoHTTP: donde atiende GET por
+	// net/http (vacía: no abre ese puerto). RespaldoContenido: su carpeta;
+	// vacía usa contenido (en Docker cada contenedor monta la suya).
+	RespaldoHTTP      string `json:"respaldo_http"`
+	RespaldoContenido string `json:"respaldo_contenido"`
 }
 
 // Cargar lee el JSON, aplica P20_TTL, P20_STALE_LIMIT y P20_CAPACIDAD, y valida.
@@ -126,6 +133,22 @@ func (c *Config) Validar() error {
 		vistos[b.Nombre] = true
 	}
 	return nil
+}
+
+// ParaRespaldo copia la configuración para el proceso del respaldo.
+//
+// Entra: nada. Sale: una copia cuyo Contenido es respaldo_contenido (si no
+// está vacía). Error si no hay canal del respaldo.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) ParaRespaldo() (*Config, error) {
+	if c.Respaldo == "" {
+		return nil, errors.New("el rol respaldo pide la dirección respaldo")
+	}
+	cp := *c
+	if c.RespaldoContenido != "" {
+		cp.Contenido = c.RespaldoContenido
+	}
+	return &cp, nil
 }
 
 // Plazo es el timeout de un intento hacia otro nodo.

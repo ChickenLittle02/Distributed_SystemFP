@@ -35,7 +35,7 @@ El historial no guarda el contenido. La línea `respuesta` del cliente lleva la 
 - `miss`: no había una copia que se pudiera usar, el contenido se obtuvo del origen y se entrega ese archivo.
 - `sirve_obsoleta`: el origen no contesta, en un borde alcanzable hay una copia que no fue invalidada y su edad es menor o igual que `STALE_LIMIT`. Se entrega esa copia.
 - `rechaza`: no se entrega el archivo. Los casos están abajo.
-- `file_doesnt_exist`: el origen contestó y el recurso no existe. No se entrega el archivo. El borde borra en ese momento la copia de ese nombre.
+- `file_doesnt_exist`: el origen contestó y el recurso no existe. No se entrega el archivo. El borde borra en ese momento la copia de ese nombre. En la fase 2 el borde recuerda ese `404` durante `ttl_ausencia_segundos` (10 s): mientras dura, el mismo resultado sale de esa marca sin volver a preguntar, y un `PUT` o un `DELETE` del origen la borra (`docs/fase2/decisiones.md`, entrada del 17 dic «Aviso en vuelo y marca de ausencia de 10 segundos»).
 
 ## Cuándo el cliente ve `rechaza`
 
@@ -54,6 +54,8 @@ Una copia invalidada no se sirve mientras el borde no logre hablar con el origen
 
 Una copia recién guardada está fresca durante `TTL = 30` segundos. Es un valor provisional, por la misma razón que `STALE_LIMIT`: poder ver frescura, obsolescencia y las dos ramas del límite sin esperas largas. Pasados los 30 segundos la copia está obsoleta. `STALE_LIMIT` (60 segundos) mide cuánto tiempo lleva obsoleta, no cuánto tiempo lleva guardada.
 
+En la fase 2, al guardar y al renovar se suma al vencimiento un entero entre 0 y la décima parte del TTL, solo hacia adelante: con `TTL = 30` la copia está fresca entre 30 y 33 segundos. Como `STALE_LIMIT` se cuenta desde ese vencimiento, una copia puede entregarse hasta 93 segundos después de guardada si el origen sigue en silencio (`docs/fase2/decisiones.md`, entrada del 17 dic «El vencimiento suma como mucho la décima parte del TTL»).
+
 Si el borde pregunta al origen y el origen confirma la misma versión, el cliente ve `hit`. La copia sigue en el borde y el TTL vuelve a contar desde esa respuesta. `miss` queda para cuando el origen entrega otro contenido.
 
 ## Cuándo el borde borra la copia
@@ -66,3 +68,7 @@ El borde borra la copia en cuanto se entera de que no puede seguir guardándola:
 Si llega la invalidación, la copia no se borra. Se marca no válida y no se devuelve aunque la pidan. El borde pregunta al origen: si entrega el archivo, el cliente ve `miss` y esa copia nueva reemplaza a la invalidada; si dice que no está, ahí sí se borra.
 
 Si el origen sigue en silencio, la copia no se borra. Solo sale del borde si la expulsión LRU la elige porque el borde se llenó. Mientras permanece, se entrega con `sirve_obsoleta` si no está invalidada y la edad obsoleta cabe en `STALE_LIMIT`. Si ya pasó ese límite, no se entrega y el resultado puede ser `rechaza`, pero la copia sigue guardada.
+
+## Quién publica (fase 2)
+
+Publicar (`PUT` o `DELETE`) solo se acepta en el origen primario. El borde responde `405`. El respaldo responde `403` con `X-Resultado: rechaza`, conteste o no el primario: si el primario no está, publicar falla y se reintenta cuando vuelva. El respaldo sí atiende lecturas con el mismo contrato que el primario. Mientras la última publicación no le llegó, puede dar la versión anterior (`docs/fase2/decisiones.md`, entrada del 21 dic «Un solo escritor: el respaldo no publica»).

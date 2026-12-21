@@ -31,3 +31,23 @@ proyecto y están explicadas por los integrantes en `docs/explicaciones.md` y `d
 Ninguna biblioteca ni asistente decide esas reglas en tiempo de ejecución.
 
 Esta declaración se actualiza en cada fase (F2-S16, F3-S09 del tablero).
+
+## Fase 2 (sistema nativo en Go)
+
+```yaml
+ai_use_fase2:
+  used: true
+  tools:
+    - Claude Code
+  activities:
+    - discusión y revisión de las decisiones de la fase 2 (colapso de bajadas, aviso en vuelo, azar del TTL, intermedia, respaldo, persistencia, capacidad en bytes)
+    - implementación del origen nativo, su estado en disco y el respaldo con un solo escritor (fase2/origen), del protocolo y del cliente con su selector
+    - revisión de código del borde, con pruebas que reproducen cada observación antes de escribirla
+    - redacción de docs/fase2/diseno-nativo.md (secciones 1 a 4), la tabla nativa, el diagrama y las entradas de docs/fase2/decisiones.md
+  verification:
+    - go test ./fase2/... -race, con n = 2, 3 y 4 solicitantes y m = 4 pedidos donde el mecanismo atiende a varios
+    - corridas con procesos reales (origen, respaldo, bordes) leyendo logs/ por pedido_id, anotadas en docs/fase2/codigo.md
+    - revisión cruzada: cada entrada de docs/fase2/decisiones.md dice quién implementa y quién revisa
+```
+
+Las reglas de la caché y del respaldo las decidieron los integrantes. Cada decisión de la fase 2 lleva en `docs/fase2/decisiones.md` sus alternativas y su porqué. El asistente escribió código y texto a partir de esas decisiones y no decide nada en tiempo de ejecución. Rubén añade aquí las herramientas que usó en su parte (F2-S16: él revisa que esté declarado).

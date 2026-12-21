@@ -114,6 +114,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`renovar`, `bajarTrasRevalidaSinCopia`). Las pruebas son `TestRevalidaAvisoDuranteEsperaBajaEntero` y `TestRevalidaExpulsionDuranteEsperaBajaEntero`. Desde el 20 dic cada una corre con 2, 3 y 4 clientes del mismo nombre, y cada uno hace 4 pedidos después. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo, y comprobado. Las dos pruebas del 18 dic (copia vencida con el origen frenado; en una el aviso marca la copia, en la otra otro nombre la expulsa) ahora terminan en `miss` con el origen vivo, 5 de 5 con `-race`. Hubo que avanzar el reloj 34 s en vez de 31 por el azar del TTL. F2-R05 pasa a `[x]`.
 
 ### 2026-12-20 — Varios clientes a la vez en el mismo borde, cada uno con su archivo
 
@@ -124,6 +125,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`Handler`, `Pedir`; el cerrojo ya estaba). La prueba es `TestVariosClientesAlaVezCadaUnoElSuyo` en `fase2/borde/borde_test.go`. Desde el 20 dic corre con 2, 3 y 4 clientes, y cada uno hace 4 pedidos. Qué comprueba, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo. La revisión con `-race` sobre toda la suite no dio carreras; `copias`, `orden` y `ocupados` siempre se tocan bajo `b.mu`.
 
 ### 2026-12-17 — Colapsar la bajada del mismo nombre
 
@@ -134,6 +136,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`Pedir`, `enVuelo`, `bajada`, `traer`). El texto de diseño está en `docs/fase2/propuesta-caches.md`, casos 2, 3 y «La bajada sigue aunque se vaya quien la pidió».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo (F2-S25). Es el *request coalescing* de Varnish y nginx escrito a mano: baja de M `GET` a uno por borde justo cuando vence el TTL, sin entregar la copia vieja con el origen vivo. Un matiz que la entrada no dice: un pedido que llega después de un aviso y se une a una bajada que salió antes del aviso recibe los bytes viejos. Ver la revisión de «El mapa `enVuelo`».
 
 ### 2026-12-20 — El mapa `enVuelo` junta la bajada del mismo nombre
 
@@ -144,6 +147,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go`. Las pruebas son `TestColapsaMismoNombreAusente`, `TestColapsaCopiaVencidaUnSoloGet`, `TestColapsaFalloTodosRechazan` y `TestBajadaSigueSiElPrimeroCierra`. Cada una corre con 2, con 3 y con 4 clientes del mismo nombre. `TestHitNoEsperaLaBajadaDeOtro` y `TestVariosClientesAlaVezCadaUnoElSuyo` siguen pasando. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: el colapso funciona, pero hay tres puntos. (1) Un pedido que entra después de que el borde aceptó un aviso se une a la bajada anterior y recibe la versión vieja (`Pedir`, la rama que se une a `enVuelo`). La entrada dice que reciben esa entrega «los que esperaban»; este no esperaba aún. Propuesta: al aplicar el aviso, sacar la entrada de `enVuelo` para que los siguientes abran otra bajada. (2) Si algo entra en pánico con `b.mu` tomado, o el líder sale sin `close(v.listo)`, el nodo deja de atender: `net/http` recupera el pánico pero el cerrojo queda tomado. Propuesta: `defer` en el líder que borre la entrada y cierre `listo` con `rechaza`, y `defer b.mu.Unlock()` en `guardar`, `renovar` y `noExiste`. (3) `TestColapsaCopiaVencidaUnSoloGet` falla 2 de cada 30 corridas: si un pedido llega después de que el líder renovó, es un `hit` sin `espera_bajada`. Es de la prueba: frenar el origen hasta ver los n−1 `espera_bajada`. Las tres se reproducen con las pruebas que Samy le pasa a Rubén. F2-R19 sigue en `[~]`.
 
 ### 2026-12-17 — Aviso en vuelo y marca de ausencia de 10 segundos
 
@@ -154,6 +158,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`avisos`, `copia.ausente`, `guardar`, `noExiste`, `Pedir`, `aviso`). `ttl_ausencia_segundos` está en `fase2/config.json` y `fase2/config/config.go`. El texto de diseño está en `docs/fase2/propuesta-caches.md`, casos 9 y 10, y en «Cifras cerradas».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo (F2-S25). (a) cierra una carrera real de `guardar`; (b) es *negative caching*: 10 s es mayor que el plazo de 2 s y menor que el TTL de 30 s, así un aviso perdido esconde un archivo nuevo como mucho 10 s. `docs/contrato.md` decía que `file_doesnt_exist` es «el origen contestó que no existe»; con la marca también puede salir de la memoria del borde. Samy lo añadió al contrato el 21 dic.
 
 ### 2026-12-17 — El vencimiento suma como mucho la décima parte del TTL
 
@@ -164,6 +169,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`plazoFrescura`, `guardar`, `renovar`). El texto de diseño está en `docs/fase2/propuesta-caches.md`, caso 6 y «Cifras cerradas».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo (F2-S25). Es *TTL jitter*: separa a los bordes que guardaron a la vez, y sumar sin restar mantiene «fresca al menos TTL». Consecuencia que el contrato no decía: fresca entre 30 y 33 s, y con `STALE_LIMIT` contado desde `expira` el peor caso pasa de 90 a 93 s. Samy lo añadió a `docs/contrato.md` el 21 dic.
 
 ### 2026-12-17 — Caché intermedia: una `siguiente` por nodo
 
@@ -174,6 +180,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: todavía no. El texto está en `docs/fase2/propuesta-caches.md`, caso 5 y «Cifras cerradas». Las claves entran en `fase2/config.json` con F2-R22.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo (F2-S25), con una reserva para el informe: con N=3 hay un solo paquete y la intermedia es un punto único de fallo para los tres bordes (si cae, el origen vive y nadie lo alcanza; los bordes solo tienen `STALE_LIMIT`). Por eso F2-J13 corre plana, y la jerarquía se presenta como el diseño cuando hay más bordes que N=3. La carta al profesor (`Decisiones_Conciliar_Profe.md`) no la menciona: hay que añadirla antes de mandarla.
 
 ### 2026-12-17 — Respaldo: ventana de un plazo y bitácora
 
@@ -185,6 +192,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: todavía no. El texto está en `docs/fase2/propuesta-caches.md`, caso 7 y «Cifras cerradas». `timeout_segundos` ya es 2 en `fase2/config.json`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo con el failover de lecturas (un intento al primario, uno al respaldo, la ventana de 2 s, nada de lecturas repartidas con el primario vivo). **No de acuerdo con que el respaldo publique durante la ausencia.** Desde el respaldo, «el primario no contesta» no distingue un primario muerto de una partición: si alguien no alcanza al primario pero sí al respaldo, los dos aceptan escrituras a la vez. La entrada lo reconoce («los dos podrían anotar el mismo nombre») y la prueba lo esquiva apagando el proceso. Con dos escritores los dos continúan el mismo `seq` para cambios distintos, y al reconectar «repetir el mismo `seq` no duplica» hace que uno se tome por repetido y se pierda. Además contradice la carta al profesor («el origen es el único que guarda la versión que manda»; caso 8, «el origen es uno solo») y el capítulo 10, apartado 12. Propuesta de Samy, ya escrita en código: la entrada del 21 dic «Un solo escritor: el respaldo no publica». F2-J15 sigue abierta hasta que Rubén la lea.
 
 ### 2026-12-17 — Versión, hash y bitácora sobreviven al proceso; la caché se recarga de un volumen
 
@@ -195,6 +203,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: el borde, en `fase2/borde/volumen.go`, `fase2/cmd/borde` y `volumen` en `fase2/config.json`. El origen sigue en F2-S24. El texto de origen está en `docs/fase2/propuesta-caches.md`, casos 11 y 12. El límite de la fase 1 está en `docs/decisiones.md`, revisión de «Hash del contenido» y de «La copia del borde vive en memoria».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo con la parte del origen (F2-S25): es el límite que Samy dejó escrito el 6 dic en «Origen: versión, `PUT` y aviso». Quedó en código el 21 dic (entrada «La versión, el hash y la bitácora del origen viven en `.estado.json`»). La parte del borde está bien razonada, pero contradice la carta al profesor («si un borde se reinicia, la memoria queda vacía», casos 7 y 9): hay que corregir la carta antes de mandarla.
 
 ### 2026-12-17 — La capacidad es 160 bytes, y en Docker se transfiere 1 GB o más
 
@@ -205,6 +214,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/config.json` (`"capacidad": 160`), `fase2/config/config.go` y `fase2/borde/borde.go`. El detalle de esa implementación está en la entrada del 20 dic. El texto de origen sigue en `docs/fase2/propuesta-caches.md`, caso 13 y «Cifras cerradas».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo con contar bytes (F2-S25): los apuntes pesan 50, 73 y 76 bytes, cualquier par cabe y los tres no. El corte silencioso a 16 MiB ya lo arregló Rubén el 20 dic (`LeerCuerpo` devuelve error en vez de recortar). Para el gigabyte queda un riesgo: `transporte.Marcar` pone `SetDeadline(ahora + plazo)` a la conexión entera, así que los 2 s cubren toda la transferencia, y el origen hace `ReadFile` y `sha256` del archivo entero en cada `GET`. Hay que correr F2-J17 en Docker antes de darlo por bueno.
 
 ### 2026-12-20 — Las pruebas corren con n solicitantes y m pedidos cada uno
 
@@ -215,6 +225,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde_test.go`. Las pruebas ampliadas el 20 dic son `TestHitNoEsperaLaBajadaDeOtro`, `TestRevalidaAvisoDuranteEsperaBajaEntero`, `TestRevalidaExpulsionDuranteEsperaBajaEntero` y `TestVariosClientesAlaVezCadaUnoElSuyo`. Las de colapso de F2-R19 ya corrían con 2, 3 y 4 clientes. Las de F2-R20 y F2-R21, escritas el mismo día, también corren con n=2, 3 y 4 y m=4. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo. Las pruebas del respaldo del 21 dic la siguen (`TestReplicaVariosPublicadoresALaVez`, con n = 2, 3 y 4 y m = 4).
 
 ### 2026-12-20 — El aviso anota la versión y el 404 deja marca de 10 s
 
@@ -225,6 +236,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`avisos`, `avisoVisto`, `copia.ausente`, `aviso`, `Pedir`, `guardar`, `noExiste`, `ocupados`, `expulsarCuerpo`). `fase2/config/config.go` (`TTLAusencia`, `ParaTTLAusencia`) y `fase2/config.json`. Las pruebas son `TestAvisoDuranteBajadaNoGuardaVersionVieja`, `TestMarcaAusenciaNoLlamaAlOrigen`, `TestAvisoBorraMarcaAusencia` y `TestAusenciaNoExpulsaCopia`, cada una con n=2, 3 y 4 donde el mecanismo atiende a varios, y m=4 pedidos. `TestNoExisteNoGuarda` y `TestOrigenBorraCopiaVencida` ahora esperan el `hit` de la marca. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: falla un caso. `avisos[recurso]` se pisa sin mirar si la versión nueva es menor: si dos `PUT` seguidos mandan sus avisos y llegan al revés (el origen los manda fuera de su cerrojo), queda anotada la versión más baja y una bajada de esa versión se guarda como fresca y es `hit` unos 30 s. Un aviso sin `X-Version` (versión 0) también pisa la anotación. Propuesta: anotar solo si la versión es mayor que la ya anotada. Además, las marcas de ausencia solo salen si alguien vuelve a pedir ese nombre o llega un aviso: con muchos 404 de nombres distintos el mapa y `mapa.json` crecen sin tope. Propuesta: purgar las vencidas al guardar o al volcar. F2-R20 sigue en `[~]`.
 
 ### 2026-12-20 — El vencimiento suma el azar al guardar y al renovar
 
@@ -235,6 +247,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/borde/borde.go` (`plazoFrescura`, `guardar`, `renovar`). Las pruebas son `TestAzarTTLGuardaEntre30y33`, `TestAzarTTLRenovar304SumaOtraVez` y `TestTTLDe3SegundosNoSumaAzar`, cada una con n=2, 3 y 4, y m=4 hits donde atiende a varios. `TestTTLVencidoVuelveABajar` espera a los 33 s. `TestRevalidaMismaVersionEsHitSinBytes` exige que el `expira` del `304` caiga entre 30 y 33. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo. `plazoFrescura` se inyecta y las pruebas son deterministas. F2-R21 pasa a `[x]`.
 
 ### 2026-12-20 — Cada caché pide a `siguiente` y la intermedia no atiende clientes
 
@@ -245,6 +258,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/config.json`, `fase2/config/config.go` (`Siguiente`, `Respaldo`, `Jerarquia`, `Intermedia`, `HaciaArriba`, `SiguienteDelBorde`, `SiguienteDeIntermedia`, `DestinosAviso`, `ParaBorde`, `ParaIntermedia`), `fase2/borde/borde.go` (`traer`, `Canal`, `servirCanal`, `ReenviarAvisosA`, `reenviarAviso`, `sinOrigen`), `fase2/cmd/borde/main.go`, `fase2/origen/origen.go` (`invalidar` usa `DestinosAviso`). Las pruebas son `TestSiguienteYJerarquia`, `TestJerarquiaSinIntermediaNoArranca`, `TestIntermediaColapsaPaqueteUnSoloGet`, `TestIntermediaCaidaNoSaltaAlOrigen`, `TestIntermediaRevalida304SinCuerpo`, `TestAvisoPasaPorIntermedia` y `TestLectorNoRecibe304`. Las de paquete corren con n=2, 3 y 4 bordes y m=4 hits. `TestOrigenCalladoEsRechazaYNoSirveLoVencido` ahora espera `destino=siguiente`. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, secciones `fase2/config` y `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente). Nota para la revisión: las pruebas de origen del 6 dic montan la configuración sin `jerarquia` y siguen comprobando el aviso a cada borde. Eso es la corrida plana. Con `jerarquia=true`, `invalidar` usa `DestinosAviso` y el `POST` sale solo a la intermedia. Esa rama no tiene prueba en `fase2/origen`. Al revisar F2-R22, Samy añade esa prueba: `PUT` y `DELETE` con jerarquía llegan a la intermedia falsa y no a los bordes falsos. Las pruebas del cliente no cambian.
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo. La prueba pedida quedó el 21 dic en `fase2/origen/replica_test.go`, `TestJerarquiaAvisaSoloALaIntermedia`: `PUT` y `DELETE` con `jerarquia=true` llegan a la intermedia falsa (`X-Bordes-Avisados=intermedia`) y ningún borde falso recibe el aviso. F2-R22 pasa a `[x]`.
 
 ### 2026-12-20 — La capacidad cuenta bytes y un cuerpo mayor que el tope no se guarda
 
@@ -255,6 +269,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/config.json`, `fase2/config/config.go` (`Capacidad`, valor por defecto 160), `fase2/borde/borde.go` (`guardar`, `ocupados`, `expulsarCuerpo`, `Nuevo`). Las pruebas nuevas son `TestApuntesParCabeYTrioExpulsa`, `TestCuerpoMayorQueTopeNoGuardaNiExpulsa`, `TestReemplazoMayorQueTopeBorraCopiaVieja` y `TestExpulsionPorBytesSacaHastaQueQuepa`, con n=2, 3 y 4 y m=4 donde varios clientes leen las copias que quedaron. `TestCapacidadYPoliticaPorDefecto` exige 160. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, secciones `fase2/config` y `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo. `ocupados` se recalcula sumando cada vez, así que no se desvía de la suma real; el reemplazo resta la copia vieja antes de expulsar; `no_cabe` no expulsa. F2-R23 pasa a `[x]`.
 
 ### 2026-12-20 — El volumen vuelve a llenar la memoria y se reconcilia con `siguiente`
 
@@ -265,6 +280,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/config.json` (`volumen`), `fase2/config/config.go` (`Volumen`), `fase2/borde/volumen.go` (`cargarVolumen`, `volcar`, `Reconciliar`), `fase2/borde/borde.go` (`Nuevo`, `guardar`, `aviso`, `noExiste`, `renovar`), `fase2/cmd/borde/main.go` (`volumenDe`). Las pruebas son `TestSinVolumenArrancaVacio`, `TestVolumenMismaVersionEsHit`, `TestVolumenVersionMayorNoEsHit`, `TestVolumenBorradoNoEsHit`, `TestVolumenSiguienteCallaDejaCargado`, `TestVolumenVencidaRevalida`, `TestVolumenExpulsionSobrevive` y `TestVolumenAvisoSobrevive`. Las de misma versión, versión mayor y silencio corren con n=2, 3 y 4 y m=4 hits. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: `volcar` es atómico (temporal y renombrar, serializado con `volMu`) y un archivo roto arranca vacío. Dos puntos. (1) `Reconciliar` manda `X-Version-Local` y un `304` cuenta como «misma»: el hash solo se compara en la rama `200`. Con un origen que vuelve a numerar desde 1, un contenido viejo sale como `hit`. Desde el 21 dic el origen persiste versión y hash (F2-S24) y sube la versión si el disco cambió, así que esto solo pasa si se pierde `.estado.json`; aun así, conviene no mandar `X-Version-Local` en la reconciliación y comparar el hash. (2) El `MoveToBack` de un `hit` y la marca de ausencia que se saca en `Pedir` no llaman a `volcar`: al reiniciar el orden LRU sale viejo. No vuelve un `hit` incorrecto. F2-R24 sigue en `[~]`.
 
 ### 2026-12-20 — Una imagen, un `docker run` por nodo, y el cuerpo viaja como bytes
 
@@ -275,5 +291,54 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `Dockerfile`, `docker/entrada.sh`, `.dockerignore`, `fase2/config.docker.json`, `fase2/config/config.go` (`DireccionEscucha`), `fase2/transporte/transporte.go` (`MaxMensaje`), `fase2/protocolo/protocolo.go` (`MaxCuerpo`, `LeerCuerpo`), `fase2/origen/origen.go` (`put`), `fase2/cmd/origen/main.go`, `fase2/cmd/borde/main.go`. Las pruebas son `TestDireccionEscucha`, `TestMensajeMayorQue16MiBViajaEntero`, `TestCuerpoBinarioMayorQue16MiB`, `TestLeerCuerpoNoRecorta`, `TestPutYGetBinarioNoSeTrataComoTexto`, `TestCuerpoBinarioNoSeTrataComoTexto` y `TestCuerpoMayorQue16MiBLlegaEntero`. Qué comprueba cada una, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `Dockerfile` y `docker run`.
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Revisa: Samy (21 dic). Observaciones de la revisión: leída, no corrida: en la máquina de Samy no hay Docker. F2-R15 sigue en `[~]` hasta correrla. Para el respaldo de F2-S22, `fase2/config.docker.json` necesita `respaldo`, `respaldo_http` y un `docker run … origen -rol respaldo` con su propio `-v` de contenido.
 
 
+
+### 2026-12-21 — Un solo escritor: el respaldo no publica
+
+- Decisión: el respaldo es el mismo programa (`fase2/cmd/origen -rol respaldo`), con su carpeta (`respaldo_contenido`), su canal (`respaldo`) y, si se quiere, su puerto `net/http` (`respaldo_http`). Solo el primario acepta `PUT` y `DELETE`. El respaldo los rechaza siempre con `403`, `X-Resultado: rechaza` y la línea `rechaza_publicacion causa=respaldo_no_publica`, conteste o no el primario. Cada cambio del primario es una línea de la bitácora y se entrega al respaldo con `POST /_replica/<recurso>`: un intento, con el plazo, al mismo tiempo que el aviso a los bordes. Viajan `X-Seq`, `X-Version`, `X-Hash`, `X-Borrado` y el cuerpo, salvo en un borrado. El respaldo aplica la línea solo si es la siguiente a su `aplicado_hasta`. Si ya la tenía, contesta «duplicado». Si falta alguna, contesta `409` «hueco» y se pone al día solo. La respuesta del `PUT` o el `DELETE` lleva `X-Respaldo` con lo que pasó: `aplicado`, `duplicado`, `hueco`, `sin_respuesta` o `sin_respaldo`. Si el respaldo no contesta, la línea se queda en la bitácora del primario y la publicación responde igual. La puesta al día es `GET /_bitacora` con `X-Desde = aplicado_hasta`, un intento al arrancar el respaldo y otro con cada hueco. De cada nombre de la cola se aplica solo su última línea, bajando el archivo con un `GET` normal, así que un archivo que nadie tocó no viaja. Si llega otro hueco mientras corre, da otra pasada. Una línea con versión menor o igual que la local no toca nada. El respaldo atiende `GET` con el mismo contrato que el primario (`200`, `304`, `404`): es a quien le pide F2-R17. Las dos rutas internas solo se atienden por el canal.
+- Alternativas consideradas: que el respaldo publique mientras el primario no contesta, con la bitácora en los dos sentidos (entrada del 17 dic «Respaldo: ventana de un plazo y bitácora»); que el primario empuje la cola entera al volver el respaldo; una carpeta compartida entre los dos; elegir un nuevo primario.
+- Por qué esta: desde el respaldo, «el primario no contesta» no distingue un primario muerto de uno incomunicado. Con dos escritores, una partición deja dos versiones que mandan, y la bitácora con `seq` compartido pierde una de ellas al reconectar. Con un solo escritor hay un solo contador, `seq` ordena todo y aplicar una línea dos veces no cambia nada. Es la replicación primario-respaldo del capítulo 9, y es lo que la carta al profesor ya promete: durante el corte se lee, no se publica. Lo que se pierde es publicar mientras el primario está caído. Se conserva todo lo demás de F2-J15: el failover de lecturas de F2-R17, la bitácora, `aplicado_hasta` y la persistencia. Que el respaldo pida la cola, en vez de que el primario se la empuje, deja al primario sin estado sobre el respaldo. Bajar solo la última versión de cada nombre hace que la puesta al día cueste un `GET` por nombre que cambió, no uno por línea.
+- Qué no resuelve: no hay elección de primario. Si el primario muere, nadie publica hasta que vuelva. Mientras una línea no llegó al respaldo, su `GET` puede dar la versión anterior o decir que el archivo no está: es F11, declarado y acotado a esa ventana. La bitácora no se recorta. Si los dos procesos arrancan a la vez, la puesta al día del respaldo falla (el primario todavía no escucha) y se corrige sola en la primera línea que llegue con hueco. Las corridas de F2-J16 cambian: con el primario apagado, publicar falla; la corrida que queda es la del respaldo apagado y su vuelta.
+- Dónde está en el código: `fase2/origen/replica.go` (`replicar`, `recibirLinea`, `aplicar`, `darBitacora`, `PonerseAlDia`, `CanalHandler`). En `fase2/origen/origen.go`, el rechazo en `servir` y `avisarYReplicar`. En `fase2/cmd/origen/main.go`, `-rol`. En `fase2/config/config.go`, `respaldo_http`, `respaldo_contenido` y `ParaRespaldo`. Las pruebas están en `fase2/origen/replica_test.go`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente). Cambia la entrada del 17 dic en lo que dice del respaldo que publica. F2-J15 queda abierta hasta que Rubén la lea.
+
+### 2026-12-21 — La versión, el hash y la bitácora del origen viven en `.estado.json`
+
+- Decisión: el origen escribe en `<contenido>/.estado.json` la tabla de versiones (versión, hash y si existe, por nombre), `seq` y la bitácora. Lo hace en cada `PUT`, en cada `DELETE` y cada vez que una versión sube porque el disco cambió, y lo vuelve a leer al arrancar. Se escribe un temporal y se renombra encima, bajo el cerrojo del origen. Al arrancar, el primario pasa una vez por cada archivo de la carpeta y cada nombre de la tabla, como lo haría un `GET`: un archivo nuevo entra con versión 1, uno que cambió con el proceso caído sube la versión, y uno que desapareció queda borrado. Cada subida es una línea, así que el respaldo recibe también los archivos que había antes de arrancar. Si `.estado.json` está roto, `Abrir` devuelve el error y `cmd/origen` no arranca. El respaldo no sube versiones por su cuenta: su disco solo cambia por la réplica, y si un archivo no coincide con su hash no lo sirve.
+- Alternativas consideradas: dejar la tabla en memoria, como el 6 dic; usar el hash como validador en lugar del entero; un archivo de bitácora aparte en el que solo se añade; recorrer la carpeta solo cuando llega un `GET`.
+- Por qué esta: un origen que vuelve a numerar desde 1 responde `304` con otros bytes a un borde que tenía la versión 1. Es el límite que dejó escrito la entrada del 6 dic «Origen: versión, `PUT` y aviso». El contrato sigue con el entero (`X-Version-Local`): lo que hacía falta era que sobreviviera. Un solo JSON reescrito entero es atómico y cuesta O(nombres + líneas) por cambio, que a esta escala no se nota. El nombre empieza por punto, así que no es un recurso válido y nunca se sirve. Recorrer la carpeta al arrancar hace que la versión de un archivo cambiado con el proceso caído suba antes del primer `GET`, y que el respaldo la reciba.
+- Qué no resuelve: la bitácora crece sin recortarse. Un archivo de 1 GB se sigue leyendo entero y se le calcula el `sha256` en cada `GET`. Si se borra `.estado.json` a mano, el origen vuelve a numerar desde 1. Por eso la revisión de F2-R24 pide que la reconciliación del borde compare el hash.
+- Dónde está en el código: `fase2/origen/estado.go` (`cargar`, `persistir`, `apuntar`, `escanear`). En `fase2/origen/origen.go`, `Abrir`, `leer` y `leerRespaldo`. Las pruebas están en `fase2/origen/replica_test.go` (`TestEstadoSobreviveAlReiniciar`, `TestEstadoIlegibleEsError`, `TestArranqueEscaneaElContenido`).
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-21 — Tabla nativa: qué hacía Ray y qué lo sustituye
+
+- Decisión: la tabla de abajo es la de F2-S03 (borrador) y lleva las filas de Samy (F2-S11). Cada fila sigue un requisito de `docs/mapa-ray.md`, sección «Por requisito», y no copia ese mapa: dice qué hacía Ray, qué opciones nativas había, cuál se eligió (con la entrada de este archivo que lo justifica) y qué se pierde. Las filas de Rubén (F2-R08) quedan escritas como borrador a partir de sus entradas, para que él las complete o las corrija.
+
+| Requisito (`docs/mapa-ray.md`) | Qué hacía Ray | Opciones nativas | Elegida | Qué se pierde | Filas de |
+| --- | --- | --- | --- | --- | --- |
+| Varios procesos: origen, bordes, clientes | Crear un proceso por actor, elegir dónde corre y vigilarlo | Goroutines en un solo programa; un programa por nodo; contenedores | Un programa por nodo (`fase2/cmd/origen`, `borde`, `cliente`), un `docker run` por nodo (F2-R15) | Nadie vigila el proceso ni lo reinicia: un nodo muerto se ve como `nodo_caido` desde los demás | Samy |
+| Cómo se hablan los nodos | Serializar el mensaje y entregarlo una vez al otro actor | gRPC; JSON propio sobre TCP; HTTP con `net/http` (cliente por defecto); HTTP armado con `net/http` y llevado por un TCP propio | HTTP/1.1 armado con `net/http` y llevado por `fase2/transporte`: un `Dial`, un envío con su largo, un plazo, ningún reintento («`enviar` y `recibir` marcan una sola vez», «HTTP sobre `enviar/recibir`») | La reutilización de conexiones y los reintentos del `Transport` de Go, a propósito: un reintento escondido taparía un nodo caído | Samy (protocolo); Rubén (transporte) |
+| Quién sabe dónde está el otro | La referencia al actor: Ray sabía llegar | Descubrimiento (multicast, un registro); DNS; lista estática | Lista estática de IP literales en `fase2/config.json`; el transporte no resuelve nombres (sección 2 de `docs/fase2/diseno-nativo.md`) | Añadir un nodo pide editar el archivo y reiniciar a quien lo lee | Samy |
+| Elegir de qué borde pedir | Nada (la regla era nuestra) | Balanceador; redirección `302`; DNS que elige; selector en el cliente | Selector en el cliente: orden de la lista y `evitar_borde_segundos` para el borde que no contestó («El cliente solo habla con bordes») | El navegador, que no lleva la lista, depende del DNS de F2-S19 | Samy |
+| Lo que recuerda el origen (versiones) | Nada: la tabla vivía en la memoria del actor y moría con él | Memoria; hash como validador; archivo de estado; base de datos | Entero en memoria escrito en `<contenido>/.estado.json` en cada cambio, con el hash y la bitácora («La versión, el hash y la bitácora del origen viven en `.estado.json`») | Cada cambio reescribe el archivo entero (O(nombres + líneas)); la bitácora no se recorta | Samy |
+| Origen de respaldo | No existía en la fase 1 | Ninguno; respaldo que también publica (bitácora en dos sentidos); un solo escritor con réplica | Un solo escritor: el primario publica y entrega cada línea; el respaldo sirve lecturas y pide la cola al volver («Un solo escritor: el respaldo no publica») | Publicar mientras el primario está caído | Samy (propuesta; F2-J15 abierta) |
+| Lo que recuerda el borde (copias) | Nada: la lista vivía en la memoria del actor | Memoria; volumen en disco; caché de biblioteca | Memoria, con LRU por bytes escrito a mano, y un volumen opcional que se reconcilia con `siguiente` al arrancar («La capacidad cuenta bytes…», «El volumen vuelve a llenar la memoria…») | Sin volumen, un reinicio arranca vacío | Rubén (borrador) |
+| Invalidar y revalidar | Llevar el aviso y la pregunta como llamadas a métodos | Empujar el archivo nuevo; avisar y que el borde baje; solo TTL | El origen avisa con `POST /_invalidar` en paralelo, un intento; el borde marca y baja al siguiente pedido; revalidación con `X-Version-Local` y `304` («Origen: versión, `PUT` y aviso», «El borde aplica el aviso y revalida la copia obsoleta») | Un aviso perdido no se reintenta: lo corrige el TTL | Samy (lado origen); Rubén (lado borde) |
+| Varios pedidos a la vez | El actor atendía de a uno: la lista no necesitaba cerrojo | Atender de a uno; varios a la vez con el estado protegido | Varios a la vez: una goroutine por conexión y un `sync.Mutex` que no se sostiene durante la red (F2-J11, «Pedidos simultáneos en el origen», «Borde: hit, miss, TTL y cerrojo de la lista») | Hay que demostrarlo: `-race` y las pruebas con n solicitantes | Los dos |
+| Juntar bajadas del mismo archivo | No existía | `singleflight`; mapa propio de bajadas en curso | Mapa `enVuelo` escrito a mano («El mapa `enVuelo` junta la bajada del mismo nombre») | Quien espera recibe la entrega de esa bajada aunque el aviso haya llegado después | Rubén (borrador) |
+| Si un borde falla | `ray.wait` con plazo y `RayActorError` | Plazo del `http.Client`; plazo propio en el transporte | El cliente usa un `http.Client` propio, con plazo, sin proxy ni redirecciones, y pasa al siguiente borde (`timeout` o `nodo_caido`) | Ray avisaba que el actor había muerto; aquí «muerto» y «lento» solo se distinguen por cómo falla la conexión | Samy |
+| Si el origen falla o queda partido | `ray.wait` con plazo; `particion(True)` simulaba el corte | Reintentos; copia vieja con límite; respaldo | Un intento; si el primario calla, el respaldo (F2-R17); si callan los dos, `STALE_LIMIT` (F2-R06) | Durante el corte no se publica | Rubén (borrador) |
+| Repetir un pedido | Ray no reenviaba solo | Reintento en la biblioteca; reintento decidido por quien llama | Solo reintenta quien llama, cambiando de destino; la réplica reconoce duplicados por `seq` (sección 3 de `docs/fase2/diseno-nativo.md`) | `PUT` repetido sube otra versión | Samy |
+| Dejar escrito lo que pasó | Mostrar en consola lo que imprimía cada actor | `log` de Go; registro propio | `registro.Registrar`, el mismo formato que la fase 1, en `logs/<nodo>.log` y en consola | — | Samy |
+
+- Alternativas consideradas: una tabla por persona; copiar `docs/mapa-ray.md` y añadir una columna.
+- Por qué esta: una sola tabla deja ver qué mecanismo de Ray reemplaza cada pieza, y la columna «Filas de» dice quién responde por cada fila sin repetir la tabla.
+- Qué no resuelve: las filas de Rubén son un borrador hasta que él las complete (F2-R08).
+- Dónde está en el código: cada fila cita su entrada; el mapa es `docs/fase2/codigo.md`.
+- Implementa: Samy (F2-S03 y F2-S11)
+- Revisa: Rubén (pendiente)

@@ -3,6 +3,8 @@
   "origen_canal": "127.0.0.1:8100",
   "siguiente": "127.0.0.1:8100",
   "respaldo": "",
+  "respaldo_http": "",
+  "respaldo_contenido": "",
   "jerarquia": false,
   "intermedia": {
     "nombre": "intermedia",

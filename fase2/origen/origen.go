@@ -17,6 +17,12 @@
 // cada lectura o escritura de disco con su versión. El cerrojo no se
 // sostiene mientras se manda un archivo ni mientras se avisa a los bordes.
 //
+// Persistencia y respaldo (F2-S22, F2-S23, F2-S24): la versión, el hash y
+// la bitácora viven en <contenido>/.estado.json (estado.go) y se recargan
+// al arrancar. El mismo programa corre como primario o como respaldo
+// (replica.go). Solo el primario publica; el respaldo rechaza PUT y DELETE
+// y recibe las líneas del primario.
+//
 // No hace: no guarda copias, no aplica TTL ni STALE_LIMIT, no abre sockets
 // (avisa con protocolo.Pedir) y no reintenta un aviso.
 package origen
@@ -31,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
@@ -52,25 +59,61 @@ type estado struct {
 	existe  bool
 }
 
-// Origen guarda las versiones en memoria (se pierden al reiniciar, igual
-// que en la fase 1: la versión es el hash al primer contacto).
+// Origen guarda la tabla de versiones en memoria y la escribe en
+// <contenido>/.estado.json en cada cambio (estado.go). Al arrancar la lee.
 type Origen struct {
-	cfg *config.Config
-	mu  sync.Mutex
-	est map[string]*estado
+	cfg      *config.Config
+	rol      string // primario o respaldo
+	nombre   string // nodo del historial
+	mu       sync.Mutex
+	est      map[string]*estado
+	seq      int         // última línea de la bitácora; en el respaldo, aplicado_hasta
+	bitacora []Linea     // cada cambio, en orden de seq
+	alDia    sync.Mutex  // una puesta al día a la vez
+	otraVez  atomic.Bool // llegó otro hueco mientras corría
 }
 
-// Nuevo crea el origen. Entra: la configuración. Sale: el origen.
+// Nuevo crea el primario. Entra: la configuración. Sale: el origen.
+// Si el archivo de estado no se puede leer, lo anota y arranca vacío.
 func Nuevo(cfg *config.Config) *Origen {
-	return &Origen{cfg: cfg, est: map[string]*estado{}}
+	o, err := Abrir(cfg, RolPrimario)
+	if err != nil {
+		registro.Registrar(o.nombre, "arranque", "estado_ilegible", registro.D("error", err.Error()))
+	}
+	return o
 }
+
+// Abrir crea el origen con un rol y carga su estado del disco.
+//
+// Entra: la configuración (su Contenido es la carpeta de este nodo) y el
+// rol, primario o respaldo. Sale: el origen y el error de lectura del
+// estado, si hubo; con error el origen arranca vacío.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie. El
+// respaldo se pone al día después, con PonerseAlDia.
+func Abrir(cfg *config.Config, rol string) (*Origen, error) {
+	o := &Origen{cfg: cfg, rol: rol, nombre: Nombre, est: map[string]*estado{}}
+	if rol == RolRespaldo {
+		o.nombre = NombreRespaldo
+	}
+	err := o.cargar()
+	if err != nil {
+		o.est, o.seq, o.bitacora = map[string]*estado{}, 0, nil
+	}
+	if rol == RolPrimario {
+		o.escanear()
+	}
+	return o, err
+}
+
+// Rol devuelve primario o respaldo.
+func (o *Origen) Rol() string { return o.rol }
 
 // Handler devuelve el manejador HTTP del origen.
 func (o *Origen) Handler() http.Handler { return http.HandlerFunc(o.servir) }
 
 func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
 	recurso := strings.TrimPrefix(r.URL.Path, "/")
-	if recurso == "" || strings.ContainsAny(recurso, "/\\") || strings.HasPrefix(recurso, ".") || strings.HasPrefix(recurso, "_") {
+	if !recursoValido(recurso) {
 		http.Error(w, "recurso no válido", http.StatusBadRequest)
 		return
 	}
@@ -81,10 +124,20 @@ func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		o.get(w, r, pedido, recurso)
-	case http.MethodPut:
-		o.put(w, r, pedido, recurso)
-	case http.MethodDelete:
-		o.delete(w, pedido, recurso)
+	case http.MethodPut, http.MethodDelete:
+		if o.rol == RolRespaldo {
+			// Un solo escritor: el respaldo no publica, conteste o no el primario.
+			registro.Registrar(o.nombre, pedido, "rechaza_publicacion", registro.D("recurso", recurso),
+				registro.D("metodo", r.Method), registro.D("causa", "respaldo_no_publica"))
+			w.Header().Set(protocolo.CabResultado, protocolo.Rechaza)
+			http.Error(w, "el respaldo no publica: publique en el primario", http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodPut {
+			o.put(w, r, pedido, recurso)
+		} else {
+			o.delete(w, pedido, recurso)
+		}
 	default:
 		w.Header().Set("Allow", "GET, PUT, DELETE")
 		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
@@ -94,9 +147,14 @@ func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
 func (o *Origen) ruta(recurso string) string { return filepath.Join(o.cfg.Contenido, recurso) }
 
 // leer devuelve versión y bytes de un recurso, y detecta cambios hechos en
-// disco por fuera (hash distinto: versión+1; desapareció: versión+1).
+// disco por fuera (hash distinto: versión+1; desapareció: versión+1). Cada
+// subida de versión agrega una línea a la bitácora y se persiste (F2-S24).
+// En el respaldo no sube nada: su disco solo cambia por la réplica.
 // Quien llama tiene el cerrojo.
 func (o *Origen) leer(recurso string) (int, []byte, bool) {
+	if o.rol == RolRespaldo {
+		return o.leerRespaldo(recurso)
+	}
 	datos, err := os.ReadFile(o.ruta(recurso))
 	e := o.est[recurso]
 	if err != nil {
@@ -104,6 +162,7 @@ func (o *Origen) leer(recurso string) (int, []byte, bool) {
 			e.version++
 			e.existe = false
 			e.hash = [32]byte{}
+			o.apuntarCambioDeDisco(recurso)
 		}
 		if e == nil {
 			return 0, nil, false
@@ -115,9 +174,36 @@ func (o *Origen) leer(recurso string) (int, []byte, bool) {
 	case e == nil:
 		e = &estado{version: 1, hash: h, existe: true}
 		o.est[recurso] = e
+		o.apuntarCambioDeDisco(recurso)
 	case !e.existe || e.hash != h:
 		e.version++
 		e.hash, e.existe = h, true
+		o.apuntarCambioDeDisco(recurso)
+	}
+	return e.version, datos, true
+}
+
+// apuntarCambioDeDisco agrega la línea de una versión que subió porque el
+// disco cambió. Si no se puede persistir, lo anota y sigue atendiendo.
+func (o *Origen) apuntarCambioDeDisco(recurso string) {
+	if l, err := o.apuntar(recurso); err != nil {
+		registro.Registrar(o.nombre, "disco", "no_persiste", registro.D("recurso", recurso), registro.D("seq", l.Seq), registro.D("error", err.Error()))
+	}
+}
+
+// leerRespaldo sirve lo que la réplica dejó: la versión de la tabla y los
+// bytes del disco. Si el disco no coincide con el hash, no lo sirve.
+func (o *Origen) leerRespaldo(recurso string) (int, []byte, bool) {
+	e := o.est[recurso]
+	if e == nil {
+		return 0, nil, false
+	}
+	if !e.existe {
+		return e.version, nil, false
+	}
+	datos, err := os.ReadFile(o.ruta(recurso))
+	if err != nil || sha256.Sum256(datos) != e.hash {
+		return e.version, nil, false
 	}
 	return e.version, datos, true
 }
@@ -128,7 +214,7 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	o.mu.Unlock()
 
 	if !existe {
-		registro.Registrar(Nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("resultado", protocolo.FileDoesntExist))
+		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("resultado", protocolo.FileDoesntExist))
 		w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -136,7 +222,7 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	local := r.Header.Get(protocolo.CabVersionLocal)
 	if local == strconv.Itoa(version) {
-		registro.Registrar(Nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("version", version), registro.D("misma", "si"))
+		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("version", version), registro.D("misma", "si"))
 		w.Header().Set(protocolo.CabMisma, "si")
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -146,7 +232,7 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 		datosLog = append(datosLog, registro.D("misma", "no"))
 		w.Header().Set(protocolo.CabMisma, "no")
 	}
-	registro.Registrar(Nombre, pedido, "responde", datosLog...)
+	registro.Registrar(o.nombre, pedido, "responde", datosLog...)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(datos)
 }
@@ -179,12 +265,19 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	e.version++
 	e.hash, e.existe = sha256.Sum256(cuerpo), true
 	version := e.version
+	linea, err := o.apuntar(recurso)
 	o.mu.Unlock()
+	if err != nil {
+		registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
+		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
+		return
+	}
 
-	registro.Registrar(Nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "PUT"))
-	avisados := o.invalidar(pedido, recurso, version, false)
+	registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "PUT"), registro.D("seq", linea.Seq))
+	avisados, replica := o.avisarYReplicar(pedido, linea, cuerpo)
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
+	w.Header().Set(CabRespaldo, replica)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -207,13 +300,40 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	e.existe = false
 	e.hash = [32]byte{}
 	version := e.version
+	linea, err := o.apuntar(recurso)
 	o.mu.Unlock()
+	if err != nil {
+		registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
+		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
+		return
+	}
 
-	registro.Registrar(Nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "DELETE"))
-	avisados := o.invalidar(pedido, recurso, version, true)
+	registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "DELETE"), registro.D("seq", linea.Seq))
+	avisados, replica := o.avisarYReplicar(pedido, linea, nil)
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
+	w.Header().Set(CabRespaldo, replica)
 	w.WriteHeader(http.StatusOK)
+}
+
+// CabRespaldo dice, en la respuesta de PUT y DELETE, qué pasó con la línea
+// en el respaldo: aplicado, duplicado, hueco, sin_respuesta o sin_respaldo.
+const CabRespaldo = "X-Respaldo"
+
+// avisarYReplicar manda a la vez el aviso a los bordes (o a la intermedia)
+// y la línea al respaldo, y espera a los dos. Cada uno es un intento con el
+// plazo, así que la publicación tarda como mucho un plazo más.
+func (o *Origen) avisarYReplicar(pedido string, l Linea, cuerpo []byte) ([]string, string) {
+	var replica string
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		replica = o.replicar(pedido, l, cuerpo)
+	}()
+	avisados := o.invalidar(pedido, l.Recurso, l.Version, l.Borrado)
+	wg.Wait()
+	return avisados, replica
 }
 
 // invalidar avisa a quien tiene debajo: la lista de bordes, o la
@@ -248,15 +368,15 @@ func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []
 			var f *transporte.Fallo
 			switch {
 			case errors.As(err, &f):
-				registro.Registrar(Nombre, pedido, string(f.Clase), registro.D("destino", b.Nombre))
+				registro.Registrar(o.nombre, pedido, string(f.Clase), registro.D("destino", b.Nombre))
 			case err != nil:
-				registro.Registrar(Nombre, pedido, "nodo_caido", registro.D("destino", b.Nombre), registro.D("causa", "mensaje_ilegible"))
+				registro.Registrar(o.nombre, pedido, "nodo_caido", registro.D("destino", b.Nombre), registro.D("causa", "mensaje_ilegible"))
 			case r.Estado == http.StatusOK:
 				salida[i].clase = "aplicado"
 			case r.Estado == http.StatusAccepted:
 				salida[i].clase = "perdido"
 			default:
-				registro.Registrar(Nombre, pedido, "nodo_caido", registro.D("destino", b.Nombre), registro.D("causa", "estado_"+strconv.Itoa(r.Estado)))
+				registro.Registrar(o.nombre, pedido, "nodo_caido", registro.D("destino", b.Nombre), registro.D("causa", "estado_"+strconv.Itoa(r.Estado)))
 			}
 		}(i, b)
 	}
@@ -273,7 +393,7 @@ func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []
 			mudos = append(mudos, s.nombre)
 		}
 	}
-	registro.Registrar(Nombre, pedido, "invalidar", registro.D("recurso", recurso), registro.D("version", version),
+	registro.Registrar(o.nombre, pedido, "invalidar", registro.D("recurso", recurso), registro.D("version", version),
 		registro.D("bordes", lista(aplicados)), registro.D("perdido", lista(perdidos)), registro.D("sin_respuesta", lista(mudos)))
 	return aplicados
 }
