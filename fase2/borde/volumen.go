@@ -3,7 +3,8 @@
 // El volumen no atiende pedidos. En cada guarda, cada expulsión y cada
 // aviso se escribe mapa.json. Al arrancar, Nuevo lo lee a memoria.
 // Reconciliar recorre los nombres contra siguiente, un GET por nombre,
-// un intento. Si siguiente calla, se deja lo cargado y el pase termina.
+// un intento, sin X-Version-Local: siguiente manda el archivo y se
+// compara el hash. Si siguiente calla, se deja lo cargado y el pase termina.
 package borde
 
 import (
@@ -66,6 +67,12 @@ func (b *Borde) cargarVolumen() {
 		return
 	}
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	vistos := map[string]bool{}
 	poner := func(nombre string) {
 		d, ok := disco.Copias[nombre]
@@ -97,12 +104,21 @@ func (b *Borde) cargarVolumen() {
 	}
 	n := len(b.copias)
 	b.mu.Unlock()
+	suelto = true
 	registro.Registrar(b.nombre, "arranque", "carga_volumen",
 		registro.D("copias", n), registro.D("ruta", ruta))
 }
 
 // volcar escribe el mapa al volumen. Sin volumen, no hace nada.
-// El cerrojo del mapa se toma solo para copiar; el disco se escribe fuera.
+// Antes de copiar, saca las marcas de ausencia cuyo expira ya pasó,
+// para que mapa.json no las arrastre. El cerrojo del mapa se toma solo
+// para purgar y copiar; el disco se escribe fuera. Lo llaman guardar,
+// la expulsión, el aviso, noExiste, renovar, el hit y Pedir cuando saca
+// una marca de ausencia vencida: así el disco queda con el mismo orden
+// LRU y sin esa marca.
+//
+// Entra: nada. Sale: nada. Sin volumen, no escribe.
+// Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
 func (b *Borde) volcar() {
 	if b.volumen == "" {
 		return
@@ -111,6 +127,13 @@ func (b *Borde) volcar() {
 	defer b.volMu.Unlock()
 
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
+	b.purgarAusenciasVencidas()
 	disco := discoMapa{
 		Copias: map[string]discoCopia{},
 		Avisos: map[string]discoAviso{},
@@ -128,6 +151,7 @@ func (b *Borde) volcar() {
 		disco.Avisos[nombre] = discoAviso{Version: av.version, Borrado: av.borrado}
 	}
 	b.mu.Unlock()
+	suelto = true
 
 	if err := os.MkdirAll(b.volumen, 0o755); err != nil {
 		registro.Registrar(b.nombre, "volumen", "volumen_error",
@@ -155,15 +179,24 @@ func (b *Borde) volcar() {
 // Reconciliar recorre las copias cargadas contra siguiente.
 //
 // Entra: nada. Sale: nada. Sin volumen, no llama a nadie.
-// Misma versión y mismo hash: la copia se queda; el vencimiento guardado
-// decide si está fresca. Versión mayor, otro hash o un borrado: se tira.
-// Si siguiente calla: anota timeout o nodo_caido con destino=siguiente,
-// deja lo que queda y no reintenta. El próximo miss lo vuelve a intentar.
+// El GET no lleva X-Version-Local: siguiente manda el archivo (200) o
+// dice que no está (404). Un 304 no confirma la copia: sin cuerpo no
+// hay hash que comparar. Misma versión y mismo hash: la copia se queda;
+// el vencimiento guardado decide si está fresca. Versión mayor, otro
+// hash o un borrado: se tira. Si siguiente calla: anota timeout o
+// nodo_caido con destino=siguiente, deja lo que queda y no reintenta.
+// El próximo miss lo vuelve a intentar.
 func (b *Borde) Reconciliar() {
 	if b.volumen == "" {
 		return
 	}
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	nombres := make([]string, 0, len(b.copias))
 	type vista struct {
 		version int
@@ -179,15 +212,13 @@ func (b *Borde) Reconciliar() {
 	destino := b.cfg.HaciaArriba()
 	plazo := b.cfg.Plazo()
 	b.mu.Unlock()
+	suelto = true
 
 	cambio := false
 pase:
 	for _, nombre := range nombres {
 		v := vistas[nombre]
 		cab := map[string]string{protocolo.CabPedidoID: "arranque"}
-		if !v.ausente && v.version >= 1 {
-			cab[protocolo.CabVersionLocal] = strconv.Itoa(v.version)
-		}
 		resp, err := protocolo.Pedir(destino, plazo, http.MethodGet, "/"+nombre, cab, nil)
 		if err != nil {
 			clase := string(transporte.NodoCaido)
@@ -201,10 +232,6 @@ pase:
 			break pase
 		}
 		switch resp.Estado {
-		case http.StatusNotModified:
-			registro.Registrar(b.nombre, "arranque", "reconcilia",
-				registro.D("recurso", nombre), registro.D("resultado", "misma"),
-				registro.D("version", v.version))
 		case http.StatusOK:
 			version, mal := strconv.Atoi(resp.Cabeceras.Get(protocolo.CabVersion))
 			hash := sha256.Sum256(resp.Cuerpo)
@@ -244,10 +271,17 @@ pase:
 // tirarCargada saca una copia que siguiente ya no confirma.
 func (b *Borde) tirarCargada(nombre, causa string) {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	if el, ok := b.copias[nombre]; ok {
 		b.sacar(el)
 	}
 	b.mu.Unlock()
+	suelto = true
 	registro.Registrar(b.nombre, "arranque", "reconcilia",
 		registro.D("recurso", nombre), registro.D("resultado", "tira"),
 		registro.D("causa", causa))

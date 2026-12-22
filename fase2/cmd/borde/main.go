@@ -7,8 +7,9 @@
 // hay dirección de lector. La caché no abre esos sockets y no resuelve
 // nombres: siguiente y canal son IP literales. Si volumen está escrita,
 // cada nodo usa volumen/<nombre>. Nuevo carga el mapa y Reconciliar lo
-// recorre contra siguiente antes de atender. En Docker es un proceso
-// por contenedor: docker run IMAGEN borde -nombre borde-1 -config ...
+// recorre contra siguiente, sin X-Version-Local, antes de atender.
+// En Docker es un proceso por contenedor:
+// docker run IMAGEN borde -nombre borde-1 -config ...
 // P20_ESCUCHA=0.0.0.0 abre el puerto en todas las interfaces del
 // contenedor; siguiente y canal siguen siendo IP literales.
 // Uso: go run ./fase2/cmd/borde -config fase2/config.json -nombre borde-1

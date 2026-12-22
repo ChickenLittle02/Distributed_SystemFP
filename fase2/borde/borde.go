@@ -11,16 +11,23 @@
 // menos usadas hasta que quepa. Un cuerpo mayor que el tope se entrega y
 // no se guarda: no_guarda causa=no_cabe, y no se expulsa nada. Un 404 se
 // recuerda 10 s como marca sin bytes: ocupa 0 y no echa a una copia.
+// Al guardar, y al volcar el volumen, se sacan las marcas de ausencia
+// cuyo vencimiento ya pasó. Si nadie vuelve a pedir ese nombre, la marca
+// no se queda para siempre.
 // Si `volumen` está escrita, el mapa se vuelca ahí en cada guarda, cada
-// expulsión y cada aviso, y al arrancar se carga a memoria. Después se
-// recorre contra `siguiente`: misma versión y mismo hash dejan la copia;
-// versión mayor, otro hash o un borrado la sacan. Si `siguiente` calla
-// en ese pase, se deja lo cargado. Sin volumen, el nodo arranca vacío.
-// El volumen no atiende pedidos: la caché sigue en memoria.
+// expulsión, cada aviso, cada hit y cada marca de ausencia vencida que
+// Pedir saca, y al arrancar se carga a memoria. Después se recorre
+// contra `siguiente` con un GET sin X-Version-Local: misma versión y
+// mismo hash dejan la copia; versión mayor, otro hash o un borrado la
+// sacan. Un 304 no confirma la copia. Si `siguiente` calla en ese pase,
+// se deja lo cargado. Sin volumen, el nodo arranca vacío. El volumen no
+// atiende pedidos: la caché sigue en memoria.
 //
 // El aviso entra por otro manejador: POST /_invalidar/<recurso>.
 // Aplicarlo marca la copia y no la borra. Anota la versión aunque no haya
-// copia. Un PUT o un DELETE borra la marca de ausencia. El interruptor
+// copia, y solo si esa versión es mayor que la ya anotada: un aviso de
+// versión menor, o sin X-Version, no baja el número. Igual marca la copia.
+// Un PUT o un DELETE borra la marca de ausencia. El interruptor
 // PerderAvisos deja el aviso sin aplicar. En la intermedia, Canal atiende
 // también el GET de los bordes: si X-Version-Local coincide, 304 sin
 // cuerpo. Tras aplicar el aviso, la intermedia lo reenvía a los bordes
@@ -41,6 +48,11 @@
 // nombre mientras esa bajada no ha vuelto, un mapa enVuelo los junta
 // (F2-R19): el primero baja, los demás esperan sin tomar el cerrojo, y
 // hay una sola línea pide_origen. Archivos distintos no se juntan.
+// Al aplicar un aviso, esa entrada sale de enVuelo: quien ya esperaba
+// recibe la entrega de esa bajada, y un pedido posterior abre otra.
+// Si el líder sale sin cerrar la bajada, un defer la cierra con rechaza
+// y saca la entrada. El cerrojo se suelta con defer: un pánico no deja
+// el nodo colgado.
 //
 // Al guardar, y cuando un 304 renueva la copia, el vencimiento suma un
 // entero uniforme entre 0 y la décima parte del TTL, solo hacia adelante
@@ -88,7 +100,8 @@ type copia struct {
 	ausente    bool // 404 recordado, sin bytes
 }
 
-// avisoVisto es la versión que trajo el último aviso de ese nombre.
+// avisoVisto es la versión más alta que trajo un aviso aplicado de ese nombre.
+// Un aviso posterior de versión menor, o sin X-Version, no baja ese número.
 // Sirve aunque no hubiera copia: una bajada que vuelve más vieja no se guarda.
 type avisoVisto struct {
 	version int
@@ -130,11 +143,14 @@ type Borde struct {
 }
 
 // bajada es el GET al origen que ya salió por un nombre. Quien llega
-// después espera listo y recibe la misma entrega.
+// después, y antes de un aviso aplicado, espera listo y recibe la misma
+// entrega. El aviso aplicado saca la entrada del mapa; esta bajada sigue
+// y cierra listo igual. listo se cierra una sola vez.
 type bajada struct {
 	pedido  string
 	listo   chan struct{}
 	entrega Entrega
+	una     sync.Once
 }
 
 // Nuevo crea un borde. Si `volumen` está escrita, carga el mapa a memoria.
@@ -202,13 +218,21 @@ func (b *Borde) plazoFrescura() time.Duration {
 // Una copia marcada no se sirve como hit y no se revalida.
 func (b *Borde) MarcarInvalidada(recurso string) bool {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	el := b.copias[recurso]
 	if el == nil || el.Value.(*copia).ausente {
 		b.mu.Unlock()
+		suelto = true
 		return false
 	}
 	el.Value.(*copia).invalidada = true
 	b.mu.Unlock()
+	suelto = true
 	b.volcar()
 	return true
 }
@@ -239,8 +263,13 @@ func (b *Borde) PerderAvisos(activo bool) bool {
 // mientras se escribe esta respuesta.
 // Aunque el aviso traiga X-Resultado=file_doesnt_exist, la copia se marca y
 // no se borra. La borra el GET siguiente, si el origen responde 404.
-// El aviso anota la versión aunque no haya copia (F2-R20). Si había marca
-// de ausencia, el aviso la borra: el pedido siguiente vuelve a preguntar.
+// El aviso anota la versión aunque no haya copia (F2-R20). Solo sube el
+// número: un aviso de versión menor, o sin X-Version, no pisa una anotación
+// que ya tiene versión. Igual marca la copia. Si había marca de ausencia,
+// el aviso la borra: el pedido siguiente vuelve a preguntar.
+// Si aplica, saca de enVuelo la bajada de ese nombre. Quien ya esperaba
+// sigue en esa bajada. Un pedido que llega después abre otra. Un aviso
+// perdido (202) no saca la entrada.
 func (b *Borde) Avisos() http.Handler { return http.HandlerFunc(b.aviso) }
 
 func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +292,12 @@ func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 	borrado := r.Header.Get(protocolo.CabResultado) == protocolo.FileDoesntExist
 
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	el := b.copias[recurso]
 	habia := el != nil && !el.Value.(*copia).ausente
 	versionLocal := 0
@@ -276,9 +311,13 @@ func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 		} else if habia {
 			el.Value.(*copia).invalidada = true
 		}
-		b.avisos[recurso] = avisoVisto{version: version, borrado: borrado}
+		if av, ok := b.avisos[recurso]; !ok || version > av.version {
+			b.avisos[recurso] = avisoVisto{version: version, borrado: borrado}
+		}
+		delete(b.enVuelo, recurso)
 	}
 	b.mu.Unlock()
+	suelto = true
 	if !pierde {
 		b.volcar()
 	}
@@ -363,9 +402,16 @@ func (b *Borde) servirCanal(w http.ResponseWriter, r *http.Request) {
 // los demás. No reintenta.
 func (b *Borde) reenviarAviso(pedido, recurso string, version int, borrado bool) {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	destinos := append([]config.Borde(nil), b.paquete...)
 	plazo := b.cfg.Plazo()
 	b.mu.Unlock()
+	suelto = true
 	if len(destinos) == 0 {
 		return
 	}
@@ -470,24 +516,39 @@ func recursoValido(recurso string) bool {
 // Si ya hay una bajada en curso de ese mismo nombre (F2-R19), este pedido
 // anota miss y espera_bajada, suelta el cerrojo y espera esa entrega. No
 // abre otro GET. Si quien disparó la bajada cierra el socket, la bajada
-// termina igual: Pedir no mira el contexto del lector.
+// termina igual: Pedir no mira el contexto del lector. Un aviso aplicado
+// saca esa entrada: el pedido que llega después no se une a la bajada
+// anterior. Quien disparó solo borra la entrada si sigue siendo la suya.
+// Si el líder sale sin cerrar listo, el defer lo cierra con rechaza.
+// Un hit, y la marca de ausencia vencida que este pedido saca, llaman a
+// volcar: el disco queda con el mismo orden y sin esa marca.
 func (b *Borde) Pedir(pedido, recurso string) Entrega {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	el := b.copias[recurso]
 	ahora := b.ahora()
 	var c *copia
 	if el != nil {
 		c = el.Value.(*copia)
 	}
+	sacoMarca := false
 	if c != nil && c.ausente {
 		if ahora.Before(c.expira) {
 			b.orden.MoveToBack(el)
 			b.mu.Unlock()
+			suelto = true
+			b.volcar()
 			registro.Registrar(b.nombre, pedido, "hit",
 				registro.D("recurso", recurso), registro.D("estado", "ausente"))
 			return Entrega{Resultado: protocolo.FileDoesntExist}
 		}
 		b.sacar(el)
+		sacoMarca = true
 		c = nil
 		el = nil
 	}
@@ -495,6 +556,8 @@ func (b *Borde) Pedir(pedido, recurso string) Entrega {
 		b.orden.MoveToBack(el)
 		version, datos := c.version, clonar(c.bytes)
 		b.mu.Unlock()
+		suelto = true
+		b.volcar()
 		registro.Registrar(b.nombre, pedido, "hit",
 			registro.D("recurso", recurso), registro.D("version", version), registro.D("estado", "fresca"))
 		return Entrega{Resultado: protocolo.Hit, Version: version, Bytes: datos}
@@ -519,6 +582,10 @@ func (b *Borde) Pedir(pedido, recurso string) Entrega {
 	if v := b.enVuelo[recurso]; v != nil {
 		junto := v.pedido
 		b.mu.Unlock()
+		suelto = true
+		if sacoMarca {
+			b.volcar()
+		}
 		registro.Registrar(b.nombre, pedido, "miss", datosMiss...)
 		registro.Registrar(b.nombre, pedido, "espera_bajada",
 			registro.D("recurso", recurso), registro.D("junto", junto))
@@ -530,17 +597,41 @@ func (b *Borde) Pedir(pedido, recurso string) Entrega {
 	v := &bajada{pedido: pedido, listo: make(chan struct{})}
 	b.enVuelo[recurso] = v
 	b.mu.Unlock()
+	suelto = true
+	if sacoMarca {
+		b.volcar()
+	}
 
+	defer b.cerrarBajada(recurso, v, Entrega{})
 	registro.Registrar(b.nombre, pedido, "miss", datosMiss...)
 	registro.Registrar(b.nombre, pedido, "pide_origen", registro.D("recurso", recurso))
 	e := b.traer(pedido, recurso, revalidar, versionLocal)
-
-	b.mu.Lock()
-	v.entrega = e
-	delete(b.enVuelo, recurso)
-	b.mu.Unlock()
-	close(v.listo)
+	b.cerrarBajada(recurso, v, e)
 	return e
+}
+
+// cerrarBajada deja la entrega, saca la entrada si sigue siendo esta
+// bajada y cierra listo. Se puede llamar dos veces: el líder la llama al
+// volver, y el defer la llama si el líder sale antes. listo se cierra
+// una sola vez. Si todavía no hay entrega, queda rechaza.
+//
+// Entra: el nombre, la bajada y la entrega. Una entrega vacía quiere
+// decir que el líder no llegó a traer nada.
+// Sale: nada. Quien esperaba despierta.
+// Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
+func (b *Borde) cerrarBajada(recurso string, v *bajada, e Entrega) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if v.entrega.Resultado == "" {
+		if e.Resultado == "" {
+			e = Entrega{Resultado: protocolo.Rechaza}
+		}
+		v.entrega = e
+	}
+	if b.enVuelo[recurso] == v {
+		delete(b.enVuelo, recurso)
+	}
+	v.una.Do(func() { close(v.listo) })
 }
 
 // traer hace el único GET a siguiente de esa bajada. Un intento, con el plazo
@@ -624,7 +715,8 @@ func clonarEntrega(e Entrega) Entrega {
 
 // renovar deja la misma copia: el TTL, con el mismo azar que al guardar,
 // vuelve a contar desde ahora y pasa al final del orden. No guarda el
-// archivo otra vez. El cerrojo no cubre el registro.
+// archivo otra vez. El cerrojo no cubre el registro. Si hay pánico con
+// el cerrojo tomado, el defer lo suelta.
 //
 // Entra: el pedido, el recurso, la versión que se mandó y la que confirmó el
 // origen. Sale: hit con los bytes ya guardados si esa copia sigue usable.
@@ -636,14 +728,22 @@ func clonarEntrega(e Entrega) Entrega {
 // que faltaba, no de la revalidación.
 func (b *Borde) renovar(pedido, recurso string, versionLocal, versionOrigen int) Entrega {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	el := b.copias[recurso]
 	if el == nil || el.Value.(*copia).ausente {
 		b.mu.Unlock()
+		suelto = true
 		return b.bajarTrasRevalidaSinCopia(pedido, recurso, versionLocal, versionOrigen)
 	}
 	c := el.Value.(*copia)
 	if c.invalidada || c.version != versionLocal {
 		b.mu.Unlock()
+		suelto = true
 		return b.bajarTrasRevalidaSinCopia(pedido, recurso, versionLocal, versionOrigen)
 	}
 	c.expira = b.ahora().Add(b.plazoFrescura())
@@ -651,6 +751,7 @@ func (b *Borde) renovar(pedido, recurso string, versionLocal, versionOrigen int)
 	expira := c.expira
 	version, datos := c.version, clonar(c.bytes)
 	b.mu.Unlock()
+	suelto = true
 	b.volcar()
 	registro.Registrar(b.nombre, pedido, "revalida",
 		registro.D("recurso", recurso), registro.D("version_local", versionLocal),
@@ -704,18 +805,42 @@ func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, versionLocal, 
 // ocupaba el mismo nombre y se expulsan las menos usadas hasta que quepa.
 // Una marca de ausencia ocupa 0. Si un aviso anotó una versión mayor que
 // la bajada, el cliente recibe los bytes y no se guarda: no_guarda
-// causa=aviso_en_vuelo. El cerrojo no cubre el registro.
+// causa=aviso_en_vuelo. Si ya hay una copia de versión mayor, tampoco se
+// reemplaza: la bajada anterior puede volver después de que otra guardó
+// la versión nueva. Al guardar se sacan las marcas de ausencia cuyo
+// vencimiento ya pasó. El cerrojo no cubre el registro. Si hay pánico con
+// el cerrojo tomado, el defer lo suelta.
 //
 // Entra: pedido, recurso, versión y bytes. Sale: miss con esos bytes.
 // Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
 func (b *Borde) guardar(pedido, recurso string, version int, datos []byte) Entrega {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
+	b.purgarAusenciasVencidas()
 	if av, ok := b.avisos[recurso]; ok && av.version >= 1 && version < av.version {
 		b.mu.Unlock()
+		suelto = true
 		registro.Registrar(b.nombre, pedido, "no_guarda",
 			registro.D("recurso", recurso), registro.D("causa", "aviso_en_vuelo"),
 			registro.D("version", version), registro.D("version_aviso", av.version))
 		return Entrega{Resultado: protocolo.Miss, Version: version, Bytes: clonar(datos)}
+	}
+	if el, ok := b.copias[recurso]; ok {
+		c := el.Value.(*copia)
+		if !c.ausente && c.version > version {
+			guardada := c.version
+			b.mu.Unlock()
+			suelto = true
+			registro.Registrar(b.nombre, pedido, "no_guarda",
+				registro.D("recurso", recurso), registro.D("causa", "version_menor"),
+				registro.D("version", version), registro.D("version_guardada", guardada))
+			return Entrega{Resultado: protocolo.Miss, Version: version, Bytes: clonar(datos)}
+		}
 	}
 	if len(datos) > b.capacidad {
 		var vieja *copia
@@ -727,6 +852,7 @@ func (b *Borde) guardar(pedido, recurso string, version int, datos []byte) Entre
 			b.sacar(el)
 		}
 		b.mu.Unlock()
+		suelto = true
 		if vieja != nil {
 			b.volcar()
 			registro.Registrar(b.nombre, pedido, "borra",
@@ -738,7 +864,9 @@ func (b *Borde) guardar(pedido, recurso string, version int, datos []byte) Entre
 			registro.D("bytes", len(datos)), registro.D("capacidad", b.capacidad))
 		return Entrega{Resultado: protocolo.Miss, Version: version, Bytes: clonar(datos)}
 	}
-	delete(b.avisos, recurso)
+	if av, ok := b.avisos[recurso]; !ok || version >= av.version {
+		delete(b.avisos, recurso)
+	}
 	expira := b.ahora().Add(b.plazoFrescura())
 	nueva := &copia{recurso: recurso, version: version, bytes: clonar(datos), hash: sha256.Sum256(datos), expira: expira}
 	if el, ok := b.copias[recurso]; ok {
@@ -755,6 +883,7 @@ func (b *Borde) guardar(pedido, recurso string, version int, datos []byte) Entre
 	b.copias[recurso] = b.orden.PushBack(nueva)
 	politica := b.politica()
 	b.mu.Unlock()
+	suelto = true
 	b.volcar()
 	for _, sale := range salen {
 		registro.Registrar(b.nombre, pedido, "expulsion",
@@ -777,9 +906,16 @@ func (b *Borde) politica() string {
 
 // noExiste borra la copia, si había, y deja una marca de ausencia sin bytes
 // durante ttl_ausencia_segundos. Si un PUT avisó mientras bajaba, no deja
-// la marca: el archivo puede estar ya en el origen.
+// la marca: el archivo puede estar ya en el origen. Si hay pánico con el
+// cerrojo tomado, el defer lo suelta.
 func (b *Borde) noExiste(pedido, recurso string) Entrega {
 	b.mu.Lock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	var vieja *copia
 	if el, ok := b.copias[recurso]; ok {
 		c := el.Value.(*copia)
@@ -799,6 +935,7 @@ func (b *Borde) noExiste(pedido, recurso string) Entrega {
 		delete(b.avisos, recurso)
 	}
 	b.mu.Unlock()
+	suelto = true
 	b.volcar()
 	if vieja != nil {
 		registro.Registrar(b.nombre, pedido, "borra",
@@ -816,6 +953,23 @@ func (b *Borde) sacar(el *list.Element) {
 	c := el.Value.(*copia)
 	b.orden.Remove(el)
 	delete(b.copias, c.recurso)
+}
+
+// purgarAusenciasVencidas saca las marcas de ausencia cuyo expira ya pasó.
+// Una marca viva se queda. Una copia con cuerpo no sale por este camino.
+// Quien llama tiene el cerrojo.
+func (b *Borde) purgarAusenciasVencidas() {
+	ahora := b.ahora()
+	var vencidas []*list.Element
+	for el := b.orden.Front(); el != nil; el = el.Next() {
+		c := el.Value.(*copia)
+		if c.ausente && !ahora.Before(c.expira) {
+			vencidas = append(vencidas, el)
+		}
+	}
+	for _, el := range vencidas {
+		b.sacar(el)
+	}
 }
 
 // ocupados suma los bytes de las copias con cuerpo. La marca de ausencia

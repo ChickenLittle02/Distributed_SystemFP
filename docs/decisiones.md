@@ -1,6 +1,6 @@
 # Decisiones
 
-Cada entrada la escribe quien implementa. La otra persona la revisa y, si no puede explicarla con sus palabras, la pieza sigue abierta.
+Cada entrada la escribe quien implementa. La otra persona la revisa y, si no puede explicarla con sus palabras, la pieza sigue abierta. Si una decisión cambia o modifica otra que ya estaba tomada, la anterior no se borra: se anota en ella qué cambió y en qué fecha, y se escribe la nueva. Quedan las dos.
 
 Este archivo es la fase 1. Las decisiones del diseño nativo están en `docs/fase2/decisiones.md`.
 

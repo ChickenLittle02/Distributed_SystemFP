@@ -3,6 +3,7 @@ package borde
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -1351,6 +1352,8 @@ func TestColapsaMismoNombreAusente(t *testing.T) {
 }
 
 // Varios clientes piden la misma copia vencida. Un solo GET con X-Version-Local.
+// El origen se frena hasta ver los n−1 espera_bajada: si un pedido llega
+// después de que el líder renovó, es un hit y no entra en el colapso.
 func TestColapsaCopiaVencidaUnSoloGet(t *testing.T) {
 	for _, n := range []int{2, 3, 4} {
 		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
@@ -1360,8 +1363,52 @@ func TestColapsaCopiaVencidaUnSoloGet(t *testing.T) {
 			b.avanzar(33 * time.Second)
 			b.orig.misma(true)
 
+			entro, soltar := frenarOrigen(t, b, "apunte.txt")
 			pedidos := pedidosMismoNombre(n, "v", "apunte.txt")
-			got := pedirJuntos(t, b.url, pedidos)
+			espera := make(chan respuestaCliente, n)
+			lanzar := func(p respuestaCliente) {
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/"+p.recurso, p.pedido)
+					espera <- respuestaCliente{
+						pedido: p.pedido, recurso: p.recurso, estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+			}
+			lanzar(pedidos[0])
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la revalidación no llegó al origen")
+			}
+			hecho := make(chan struct{})
+			t.Cleanup(func() { close(hecho) })
+			go func() {
+				for {
+					select {
+					case <-entro:
+					case <-hecho:
+						return
+					}
+				}
+			}()
+			for i := 1; i < n; i++ {
+				lanzar(pedidos[i])
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=apunte.txt junto=%s",
+					pedidos[i].pedido, pedidos[0].pedido))
+			}
+			soltar()
+
+			got := make([]respuestaCliente, 0, n)
+			for i := 0; i < n; i++ {
+				select {
+				case r := <-espera:
+					got = append(got, r)
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido de la revalidación no terminó")
+				}
+			}
 			comprobarTodosElMismo(t, got, protocolo.Hit, "hola")
 			if b.orig.cuantos() != 2 {
 				t.Fatalf("tras el miss inicial, la revalidación tenía que ser un GET, vio %d", b.orig.cuantos())
@@ -1591,6 +1638,513 @@ func TestAvisoDuranteBajadaNoGuardaVersionVieja(t *testing.T) {
 	}
 }
 
+func versionAnotada(b *banco, recurso string) (int, bool) {
+	b.borde.mu.Lock()
+	defer b.borde.mu.Unlock()
+	av, ok := b.borde.avisos[recurso]
+	return av.version, ok
+}
+
+// Dos avisos del mismo nombre: primero versión 3, después versión 2.
+// La anotación se queda en 3. Un aviso sin X-Version tampoco la pisa.
+// Una bajada de versión 2 no queda como hit. Corre con n=2, 3 y 4.
+func TestAvisoVersionMenorNoPisaAnotacion(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, time.Second)
+			b.orig.poner("apunte.txt", []byte("uno"), 1)
+			r, cuerpo := pedir(t, b.url+"/apunte.txt", "m1")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "uno" {
+				t.Fatalf("primer miss: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+
+			resp := avisar(t, b, "apunte.txt", "av3", "3", false)
+			if resp.Estado != http.StatusOK {
+				t.Fatalf("aviso versión 3: %d", resp.Estado)
+			}
+			resp = avisar(t, b, "apunte.txt", "av2", "2", false)
+			if resp.Estado != http.StatusOK {
+				t.Fatalf("aviso versión 2: %d", resp.Estado)
+			}
+			if v, ok := versionAnotada(b, "apunte.txt"); !ok || v != 3 {
+				t.Fatalf("tras el aviso de versión 2 la anotación tenía que seguir en 3, quedó %d ok=%v", v, ok)
+			}
+
+			cab := map[string]string{protocolo.CabPedidoID: "av0"}
+			sinVersion, err := protocolo.Pedir(b.canal, time.Second, http.MethodPost, protocolo.RutaInvalidar+"apunte.txt", cab, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sinVersion.Estado != http.StatusOK {
+				t.Fatalf("aviso sin X-Version: %d", sinVersion.Estado)
+			}
+			if v, ok := versionAnotada(b, "apunte.txt"); !ok || v != 3 {
+				t.Fatalf("un aviso sin X-Version no tenía que bajar la anotación, quedó %d ok=%v", v, ok)
+			}
+
+			b.orig.poner("apunte.txt", []byte("dos"), 2)
+			got := pedirJuntos(t, b.url, pedidosMismoNombre(n, "v2", "apunte.txt"))
+			comprobarTodosElMismo(t, got, protocolo.Miss, "dos")
+			for _, p := range got {
+				if p.eco != p.pedido {
+					t.Fatalf("%s eco=%s", p.pedido, p.eco)
+				}
+			}
+			log := logDe(t, b)
+			if !strings.Contains(log, "no_guarda recurso=apunte.txt causa=aviso_en_vuelo") {
+				t.Fatalf("la bajada de versión 2 tenía que no guardarse:\n%s", log)
+			}
+			if strings.Contains(log, "guarda recurso=apunte.txt version=2") {
+				t.Fatalf("la versión 2 no tenía que quedar guardada:\n%s", log)
+			}
+			if b.orig.cuantos() != 2 {
+				t.Fatalf("los %d de la bajada de versión 2 tenían que compartir un GET, vio %d", n, b.orig.cuantos())
+			}
+
+			r, cuerpo = pedir(t, b.url+"/apunte.txt", "tras2")
+			if r.Header.Get(protocolo.CabResultado) == protocolo.Hit {
+				t.Fatalf("la versión 2 no tenía que quedar como hit: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "dos" {
+				t.Fatalf("el pedido siguiente tenía que volver a bajar: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if !strings.Contains(logDe(t, b), "pedido=tras2 miss recurso=apunte.txt causa=invalidada") {
+				t.Fatalf("el aviso tenía que seguir marcando la copia:\n%s", logDe(t, b))
+			}
+			if b.orig.cuantos() != 3 {
+				t.Fatalf("sin hit de la versión 2 tenía que preguntar otra vez, vio %d", b.orig.cuantos())
+			}
+
+			b.orig.poner("apunte.txt", []byte("tres"), 3)
+			r, cuerpo = pedir(t, b.url+"/apunte.txt", "v3")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "tres" ||
+				r.Header.Get(protocolo.CabVersion) != "3" {
+				t.Fatalf("la versión 3 tenía que guardarse: %s v=%s %q",
+					r.Header.Get(protocolo.CabResultado), r.Header.Get(protocolo.CabVersion), cuerpo)
+			}
+			hits := pedidosNporM(n, mPedidos, "vh", func(int) string { return "apunte.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, b.url, hits), protocolo.Hit, "tres")
+			if b.orig.cuantos() != 4 {
+				t.Fatalf("los hits de la versión 3 no tenían que volver al origen, vio %d", b.orig.cuantos())
+			}
+		})
+	}
+}
+
+// Un pedido que entra después de un aviso aplicado no se une a la bajada
+// que ya había salido. Quien ya esperaba recibe esa entrega. Los que
+// llegan después comparten otra bajada y reciben la versión nueva.
+func TestPedidoTrasAvisoNoSeUneALaBajadaVieja(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, time.Second)
+			b.orig.poner("apunte.txt", []byte("viejo"), 1)
+			entro, soltar := frenarOrigen(t, b, "apunte.txt")
+
+			antes := make(chan respuestaCliente, n)
+			go func() {
+				r, cuerpo := pedir(t, b.url+"/apunte.txt", "a1")
+				antes <- respuestaCliente{
+					pedido: "a1", recurso: "apunte.txt", estado: r.StatusCode,
+					resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+					eco: r.Header.Get(protocolo.CabPedidoID),
+				}
+			}()
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la bajada no llegó al origen")
+			}
+			hecho := make(chan struct{})
+			t.Cleanup(func() { close(hecho) })
+			go func() {
+				for {
+					select {
+					case <-entro:
+					case <-hecho:
+						return
+					}
+				}
+			}()
+			for i := 2; i <= n; i++ {
+				pedido := fmt.Sprintf("a1-%d", i)
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/apunte.txt", pedido)
+					antes <- respuestaCliente{
+						pedido: pedido, recurso: "apunte.txt", estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=apunte.txt junto=a1", pedido))
+			}
+
+			b.orig.poner("apunte.txt", []byte("nuevo"), 2)
+			resp := avisar(t, b, "apunte.txt", "av2", "2", false)
+			if resp.Estado != http.StatusOK {
+				t.Fatalf("aviso durante la bajada: %d", resp.Estado)
+			}
+
+			despues := pedidosMismoNombre(n, "p", "apunte.txt")
+			gotDespues := make(chan []respuestaCliente, 1)
+			go func() {
+				gotDespues <- pedirJuntos(t, b.url, despues)
+			}()
+			limite := time.Now().Add(time.Second)
+			for {
+				log := logDe(t, b)
+				juntos := 0
+				for _, p := range despues {
+					if strings.Contains(historialDe(log, p.pedido), "espera_bajada recurso=apunte.txt") {
+						juntos++
+					}
+				}
+				if cuantas(log, "pide_origen recurso=apunte.txt") >= 2 && juntos == n-1 {
+					break
+				}
+				if time.Now().After(limite) {
+					t.Fatalf("los pedidos posteriores al aviso no abrieron otra bajada:\n%s", log)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			soltar()
+
+			for i := 0; i < n; i++ {
+				select {
+				case r := <-antes:
+					if r.estado != 200 || r.resultado != protocolo.Miss || r.cuerpo != "viejo" || r.eco != r.pedido {
+						t.Fatalf("%s: %d %s eco=%s %q", r.pedido, r.estado, r.resultado, r.eco, r.cuerpo)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido de la bajada anterior no terminó")
+				}
+			}
+			var nuevos []respuestaCliente
+			select {
+			case nuevos = <-gotDespues:
+			case <-time.After(2 * time.Second):
+				t.Fatal("los pedidos posteriores al aviso no terminaron")
+			}
+			comprobarTodosElMismo(t, nuevos, protocolo.Miss, "nuevo")
+			for _, r := range nuevos {
+				if r.eco != r.pedido {
+					t.Fatalf("%s eco=%s", r.pedido, r.eco)
+				}
+			}
+
+			log := logDe(t, b)
+			hA1 := historialDe(log, "a1")
+			if !strings.Contains(hA1, "no_guarda recurso=apunte.txt") {
+				t.Fatalf("la bajada anterior no tenía que quedar guardada:\n%s", hA1)
+			}
+			if strings.Contains(hA1, "guarda recurso=apunte.txt version=1") {
+				t.Fatalf("la versión vieja no tenía que pisar a la nueva:\n%s", hA1)
+			}
+			for _, p := range despues {
+				h := historialDe(log, p.pedido)
+				if strings.Contains(h, "junto=a1") {
+					t.Fatalf("%s se unió a la bajada anterior:\n%s", p.pedido, h)
+				}
+			}
+			comprobarColapso(t, log, "apunte.txt", "no_esta", despues, "")
+			if b.orig.cuantos() != 2 {
+				t.Fatalf("tenían que ser dos bajadas, vio %d", b.orig.cuantos())
+			}
+			if !strings.Contains(log, "guarda recurso=apunte.txt version=2") {
+				t.Fatalf("la segunda bajada tenía que guardar la versión nueva:\n%s", log)
+			}
+			r, cuerpo := pedir(t, b.url+"/apunte.txt", "hit")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Hit || string(cuerpo) != "nuevo" ||
+				r.Header.Get(protocolo.CabVersion) != "2" {
+				t.Fatalf("después tenía que quedar la versión nueva: %s v=%s %q",
+					r.Header.Get(protocolo.CabResultado), r.Header.Get(protocolo.CabVersion), cuerpo)
+			}
+			if b.orig.cuantos() != 2 {
+				t.Fatalf("el hit de la versión nueva no tenía que volver al origen, vio %d", b.orig.cuantos())
+			}
+		})
+	}
+}
+
+// Un aviso perdido no saca la bajada en curso. El pedido que llega
+// después sigue esperando esa misma entrega.
+func TestAvisoPerdidoNoSacaLaBajada(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, time.Second)
+			b.orig.poner("apunte.txt", []byte("hola"), 1)
+			entro, soltar := frenarOrigen(t, b, "apunte.txt")
+
+			espera := make(chan respuestaCliente, n+1)
+			go func() {
+				r, cuerpo := pedir(t, b.url+"/apunte.txt", "a1")
+				espera <- respuestaCliente{
+					pedido: "a1", recurso: "apunte.txt", estado: r.StatusCode,
+					resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+					eco: r.Header.Get(protocolo.CabPedidoID),
+				}
+			}()
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la bajada no llegó al origen")
+			}
+			hecho := make(chan struct{})
+			t.Cleanup(func() { close(hecho) })
+			go func() {
+				for {
+					select {
+					case <-entro:
+					case <-hecho:
+						return
+					}
+				}
+			}()
+			for i := 2; i <= n; i++ {
+				pedido := fmt.Sprintf("a1-%d", i)
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/apunte.txt", pedido)
+					espera <- respuestaCliente{
+						pedido: pedido, recurso: "apunte.txt", estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=apunte.txt junto=a1", pedido))
+			}
+
+			if !b.borde.PerderAvisos(true) {
+				t.Fatal("PerderAvisos tenía que quedar activo")
+			}
+			resp := avisar(t, b, "apunte.txt", "av2", "2", false)
+			if resp.Estado != http.StatusAccepted {
+				t.Fatalf("aviso perdido: %d", resp.Estado)
+			}
+
+			go func() {
+				r, cuerpo := pedir(t, b.url+"/apunte.txt", "despues")
+				espera <- respuestaCliente{
+					pedido: "despues", recurso: "apunte.txt", estado: r.StatusCode,
+					resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+					eco: r.Header.Get(protocolo.CabPedidoID),
+				}
+			}()
+			esperarLinea(t, b, "pedido=despues espera_bajada recurso=apunte.txt junto=a1")
+			soltar()
+
+			for i := 0; i < n+1; i++ {
+				select {
+				case r := <-espera:
+					if r.estado != 200 || r.resultado != protocolo.Miss || r.cuerpo != "hola" || r.eco != r.pedido {
+						t.Fatalf("%s: %d %s eco=%s %q", r.pedido, r.estado, r.resultado, r.eco, r.cuerpo)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido de la bajada no terminó")
+				}
+			}
+			if b.orig.cuantos() != 1 {
+				t.Fatalf("el aviso perdido no tenía que abrir otro GET, vio %d", b.orig.cuantos())
+			}
+			if cuantas(logDe(t, b), "pide_origen recurso=apunte.txt") != 1 {
+				t.Fatalf("una sola bajada:\n%s", logDe(t, b))
+			}
+		})
+	}
+}
+
+func pedirPlazo(url, pedido string, plazo time.Duration) (int, string, string, error) {
+	cli := &http.Client{
+		Timeout:   plazo,
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return 0, "", "", err
+	}
+	if pedido != "" {
+		req.Header.Set(protocolo.CabPedidoID, pedido)
+	}
+	r, err := cli.Do(req)
+	if err != nil {
+		return 0, "", "", err
+	}
+	defer r.Body.Close()
+	cuerpo, err := io.ReadAll(r.Body)
+	if err != nil {
+		return r.StatusCode, r.Header.Get(protocolo.CabResultado), "", err
+	}
+	return r.StatusCode, r.Header.Get(protocolo.CabResultado), string(cuerpo), nil
+}
+
+func relojQueEntraEnPanico(b *banco, desde int) {
+	var mu sync.Mutex
+	n := 0
+	b.borde.ahora = func() time.Time {
+		mu.Lock()
+		n++
+		c := n
+		mu.Unlock()
+		if desde > 0 && c >= desde {
+			panic("reloj")
+		}
+		return b.reloj
+	}
+}
+
+func restaurarReloj(b *banco) {
+	b.borde.ahora = func() time.Time { return b.reloj }
+}
+
+func exigirPedidoTrasPanico(t *testing.T, b *banco, recurso, pedido, resultado, cuerpo string) {
+	t.Helper()
+	estado, got, bytes, err := pedirPlazo(b.url+"/"+recurso, pedido, time.Second)
+	if err != nil {
+		t.Fatalf("tras el pánico el nodo tenía que atender: %v", err)
+	}
+	if got != resultado || bytes != cuerpo {
+		t.Fatalf("tras el pánico: %d %s %q", estado, got, bytes)
+	}
+}
+
+// Un pánico en guardar suelta el cerrojo. El GET siguiente no se cuelga.
+func TestPanicoAlGuardarSueltaElCerrojo(t *testing.T) {
+	b := montar(t, time.Second)
+	b.orig.poner("apunte.txt", []byte("hola"), 1)
+	relojQueEntraEnPanico(b, 2)
+	_, _, _, err := pedirPlazo(b.url+"/apunte.txt", "p1", time.Second)
+	if err == nil {
+		t.Fatal("el pánico en guardar tenía que cortar el GET")
+	}
+	restaurarReloj(b)
+	exigirPedidoTrasPanico(t, b, "apunte.txt", "p2", protocolo.Miss, "hola")
+}
+
+// Un pánico en renovar suelta el cerrojo. El GET siguiente no se cuelga.
+func TestPanicoAlRenovarSueltaElCerrojo(t *testing.T) {
+	b := montar(t, time.Second)
+	b.orig.poner("apunte.txt", []byte("hola"), 1)
+	pedir(t, b.url+"/apunte.txt", "r0")
+	b.avanzar(33 * time.Second)
+	b.orig.misma(true)
+	relojQueEntraEnPanico(b, 2)
+	_, _, _, err := pedirPlazo(b.url+"/apunte.txt", "r1", time.Second)
+	if err == nil {
+		t.Fatal("el pánico en renovar tenía que cortar el GET")
+	}
+	restaurarReloj(b)
+	exigirPedidoTrasPanico(t, b, "apunte.txt", "r2", protocolo.Hit, "hola")
+}
+
+// Un pánico en noExiste suelta el cerrojo. El GET siguiente no se cuelga.
+func TestPanicoAlNoExisteSueltaElCerrojo(t *testing.T) {
+	b := montar(t, time.Second)
+	relojQueEntraEnPanico(b, 2)
+	_, _, _, err := pedirPlazo(b.url+"/falta.txt", "n1", time.Second)
+	if err == nil {
+		t.Fatal("el pánico en noExiste tenía que cortar el GET")
+	}
+	restaurarReloj(b)
+	estado, resultado, cuerpo, err := pedirPlazo(b.url+"/falta.txt", "n2", time.Second)
+	if err != nil {
+		t.Fatalf("tras el pánico el nodo tenía que atender: %v", err)
+	}
+	if estado != http.StatusNotFound || resultado != protocolo.FileDoesntExist || cuerpo != "" {
+		t.Fatalf("tras el pánico: %d %s %q", estado, resultado, cuerpo)
+	}
+}
+
+// Si el líder entra en pánico, cierra listo con rechaza. Quien esperaba
+// no se queda colgado, y el pedido siguiente vuelve a bajar.
+func TestPanicoDelLiderDespiertaAQuienEspera(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, time.Second)
+			b.orig.poner("apunte.txt", []byte("hola"), 1)
+			entro, soltar := frenarOrigen(t, b, "apunte.txt")
+
+			var panico sync.Mutex
+			cae := false
+			b.borde.ahora = func() time.Time {
+				panico.Lock()
+				p := cae
+				panico.Unlock()
+				if p {
+					panic("reloj")
+				}
+				return b.reloj
+			}
+
+			espera := make(chan respuestaCliente, n)
+			lanzar := func(pedido string) {
+				go func() {
+					estado, resultado, cuerpo, err := pedirPlazo(b.url+"/apunte.txt", pedido, 2*time.Second)
+					espera <- respuestaCliente{
+						pedido: pedido, recurso: "apunte.txt", estado: estado,
+						resultado: resultado, cuerpo: cuerpo, err: err,
+					}
+				}()
+			}
+			lanzar("a1")
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la bajada no llegó al origen")
+			}
+			hecho := make(chan struct{})
+			t.Cleanup(func() { close(hecho) })
+			go func() {
+				for {
+					select {
+					case <-entro:
+					case <-hecho:
+						return
+					}
+				}
+			}()
+			for i := 2; i <= n; i++ {
+				pedido := fmt.Sprintf("a1-%d", i)
+				lanzar(pedido)
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=apunte.txt junto=a1", pedido))
+			}
+
+			panico.Lock()
+			cae = true
+			panico.Unlock()
+			soltar()
+
+			errores, rechazos := 0, 0
+			for i := 0; i < n; i++ {
+				select {
+				case r := <-espera:
+					if r.err != nil {
+						errores++
+						continue
+					}
+					if r.estado != http.StatusServiceUnavailable || r.resultado != protocolo.Rechaza || r.cuerpo != "" {
+						t.Fatalf("%s: %d %s %q err=%v", r.pedido, r.estado, r.resultado, r.cuerpo, r.err)
+					}
+					rechazos++
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido de la bajada no terminó")
+				}
+			}
+			if errores != 1 || rechazos != n-1 {
+				t.Fatalf("el líder tenía que cortar y los demás recibir rechaza: errores=%d rechazos=%d", errores, rechazos)
+			}
+			log := logDe(t, b)
+			for i := 2; i <= n; i++ {
+				h := historialDe(log, fmt.Sprintf("a1-%d", i))
+				if !strings.Contains(h, "rechaza recurso=apunte.txt") {
+					t.Fatalf("quien esperaba no anotó rechaza:\n%s", h)
+				}
+			}
+
+			restaurarReloj(b)
+			exigirPedidoTrasPanico(t, b, "apunte.txt", "despues", protocolo.Miss, "hola")
+		})
+	}
+}
+
 // Un 404 repetido no llama al origen mientras la marca vive. n clientes,
 // cada uno con m pedidos, reciben file_doesnt_exist. A los 10 s la marca
 // ya no está y el pedido siguiente vuelve a preguntar.
@@ -1708,6 +2262,138 @@ func TestAusenciaNoExpulsaCopia(t *testing.T) {
 			if b.orig.cuantos() != 3 {
 				t.Fatalf("los hits no tenían que volver al origen, vio %d", b.orig.cuantos())
 			}
+		})
+	}
+}
+
+func marcasAusencia(b *Borde) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var nombres []string
+	for nombre, el := range b.copias {
+		if el.Value.(*copia).ausente {
+			nombres = append(nombres, nombre)
+		}
+	}
+	return nombres
+}
+
+func ordenEnMapa(t *testing.T, vol string) []string {
+	t.Helper()
+	datos, err := os.ReadFile(filepath.Join(vol, "mapa.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disco discoMapa
+	if err := json.Unmarshal(datos, &disco); err != nil {
+		t.Fatal(err)
+	}
+	return disco.Orden
+}
+
+func marcasEnMapa(t *testing.T, vol string) []string {
+	t.Helper()
+	datos, err := os.ReadFile(filepath.Join(vol, "mapa.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disco discoMapa
+	if err := json.Unmarshal(datos, &disco); err != nil {
+		t.Fatal(err)
+	}
+	var nombres []string
+	for nombre, c := range disco.Copias {
+		if c.Ausente {
+			nombres = append(nombres, nombre)
+		}
+	}
+	return nombres
+}
+
+func comprobarSinMarcas(t *testing.T, nombres []string, donde string) {
+	t.Helper()
+	if len(nombres) != 0 {
+		t.Fatalf("%s todavía tiene marcas de ausencia: %v", donde, nombres)
+	}
+}
+
+// Varios 404 de nombres distintos. Tras más de 10 s, guardar o volcar
+// saca esas marcas. El pedido posterior de uno de esos nombres vuelve a
+// ser miss causa=no_esta. Corre con n=2, 3 y 4.
+func TestAusenciasVencidasSePurganAlGuardarOVolcar(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			t.Run("guardar", func(t *testing.T) {
+				b := montar(t, time.Second)
+				nombres := make([]string, n+1)
+				for i := range nombres {
+					nombres[i] = fmt.Sprintf("nada-%d.txt", i)
+					r, _ := pedir(t, b.url+"/"+nombres[i], fmt.Sprintf("g%d", i))
+					if r.Header.Get(protocolo.CabResultado) != protocolo.FileDoesntExist {
+						t.Fatalf("%s: %s", nombres[i], r.Header.Get(protocolo.CabResultado))
+					}
+				}
+				if got := marcasAusencia(b.borde); len(got) != len(nombres) {
+					t.Fatalf("tenían que quedar %d marcas, hay %v", len(nombres), got)
+				}
+
+				b.avanzar(11 * time.Second)
+				if got := marcasAusencia(b.borde); len(got) != len(nombres) {
+					t.Fatalf("sin guardar ni volcar las marcas vencidas seguían en el mapa, hay %v", got)
+				}
+
+				b.orig.poner("apunte.txt", []byte("hola"), 1)
+				r, cuerpo := pedir(t, b.url+"/apunte.txt", "guarda")
+				if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "hola" {
+					t.Fatalf("guardar apunte.txt: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+				}
+				comprobarSinMarcas(t, marcasAusencia(b.borde), "el mapa")
+
+				antes := b.orig.cuantos()
+				got := pedirJuntos(t, b.url, pedidosMismoNombre(n, "pg", nombres[0]))
+				comprobarNoExiste(t, got)
+				if b.orig.cuantos() != antes+1 {
+					t.Fatalf("tras la purga el pedido tenía que volver a preguntar, vio %d y antes %d",
+						b.orig.cuantos(), antes)
+				}
+				if !strings.Contains(logDe(t, b), "miss recurso="+nombres[0]+" causa=no_esta") {
+					t.Fatalf("el pedido posterior tenía que ser miss causa=no_esta:\n%s", logDe(t, b))
+				}
+			})
+
+			t.Run("volcar", func(t *testing.T) {
+				nv := montarVolumen(t, time.Second, true)
+				nombres := make([]string, n+1)
+				for i := range nombres {
+					nombres[i] = fmt.Sprintf("nada-%d.txt", i)
+					r, _ := pedir(t, nv.url+"/"+nombres[i], fmt.Sprintf("v%d", i))
+					if r.Header.Get(protocolo.CabResultado) != protocolo.FileDoesntExist {
+						t.Fatalf("%s: %s", nombres[i], r.Header.Get(protocolo.CabResultado))
+					}
+				}
+				if got := marcasAusencia(nv.borde); len(got) != len(nombres) {
+					t.Fatalf("tenían que quedar %d marcas, hay %v", len(nombres), got)
+				}
+				if got := marcasEnMapa(t, nv.vol); len(got) != len(nombres) {
+					t.Fatalf("mapa.json tenía que llevar %d marcas, hay %v", len(nombres), got)
+				}
+
+				nv.avanzar(11 * time.Second)
+				nv.borde.volcar()
+				comprobarSinMarcas(t, marcasAusencia(nv.borde), "el mapa")
+				comprobarSinMarcas(t, marcasEnMapa(t, nv.vol), "mapa.json")
+
+				antes := nv.orig.cuantos()
+				got := pedirJuntos(t, nv.url, pedidosMismoNombre(n, "pv", nombres[0]))
+				comprobarNoExiste(t, got)
+				if nv.orig.cuantos() != antes+1 {
+					t.Fatalf("tras volcar el pedido tenía que volver a preguntar, vio %d y antes %d",
+						nv.orig.cuantos(), antes)
+				}
+				if !strings.Contains(logDe(t, nv.banco), "miss recurso="+nombres[0]+" causa=no_esta") {
+					t.Fatalf("el pedido posterior tenía que ser miss causa=no_esta:\n%s", logDe(t, nv.banco))
+				}
+			})
 		})
 	}
 }
@@ -2438,12 +3124,46 @@ func TestVolumenMismaVersionEsHit(t *testing.T) {
 				!strings.Contains(logDe(t, n.banco), "reconcilia recurso=apunte.txt resultado=misma") {
 				t.Fatalf("faltaba la carga o la misma versión:\n%s", logDe(t, n.banco))
 			}
+			if n.orig.versionLocal(1) != "" {
+				t.Fatalf("la reconciliación no tenía que mandar X-Version-Local, llevó %q", n.orig.versionLocal(1))
+			}
 			antes := n.orig.cuantos()
 			hits := pedidosNporM(ncli, mPedidos, "mh", func(int) string { return "apunte.txt" })
 			comprobarTodosElMismo(t, pedirJuntos(t, n.url, hits), protocolo.Hit, "hola")
 			if n.orig.cuantos() != antes {
 				t.Fatalf("los hits tras cargar no tenían que volver a siguiente, vio %d", n.orig.cuantos())
 			}
+		})
+	}
+}
+
+// Si siguiente vuelve a numerar desde 1 con otros bytes, la copia vieja
+// no sale como hit. El GET de reconciliar no lleva X-Version-Local, así
+// que un 304 no puede dejar el contenido viejo. Corre con n=2, 3 y 4.
+func TestVolumenMismaVersionOtroHashNoEsHit(t *testing.T) {
+	for _, ncli := range nClientes {
+		t.Run(fmt.Sprintf("%d", ncli), func(t *testing.T) {
+			n := montarVolumen(t, time.Second, true)
+			n.orig.poner("apunte.txt", []byte("viejo"), 1)
+			n.orig.misma(true)
+			pedir(t, n.url+"/apunte.txt", "h1")
+			n.orig.poner("apunte.txt", []byte("nuevo"), 1)
+			n.rearrancar(t)
+			if n.orig.versionLocal(1) != "" {
+				t.Fatalf("la reconciliación no tenía que mandar X-Version-Local, llevó %q", n.orig.versionLocal(1))
+			}
+			if !strings.Contains(logDe(t, n.banco), "reconcilia recurso=apunte.txt resultado=tira") {
+				t.Fatalf("el otro hash tenía que tirar la copia:\n%s", logDe(t, n.banco))
+			}
+			r, cuerpo := pedir(t, n.url+"/apunte.txt", "h2")
+			if r.Header.Get(protocolo.CabResultado) == protocolo.Hit || string(cuerpo) == "viejo" {
+				t.Fatalf("el contenido viejo no tenía que ser hit: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "nuevo" {
+				t.Fatalf("tras el otro hash: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			hits := pedidosNporM(ncli, mPedidos, "hh", func(int) string { return "apunte.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, n.url, hits), protocolo.Hit, "nuevo")
 		})
 	}
 }
@@ -2549,6 +3269,84 @@ func TestVolumenExpulsionSobrevive(t *testing.T) {
 	r, _ = pedir(t, n.url+"/a.txt", "x6")
 	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss {
 		t.Fatalf("a.txt expulsada volvió como %s", r.Header.Get(protocolo.CabResultado))
+	}
+}
+
+// Un hit mueve la copia al final. Ese orden tiene que quedar en
+// mapa.json: al reiniciar, si hay que expulsar, sale la menos usada
+// de ahora, no la de cuando se guardó. Corre con n=2, 3 y 4.
+func TestVolumenHitConservaOrdenLRU(t *testing.T) {
+	for _, ncli := range nClientes {
+		t.Run(fmt.Sprintf("%d", ncli), func(t *testing.T) {
+			n := montarVolumen(t, time.Second, true)
+			n.borde.capacidad = 2
+			n.cfg.Capacidad = 2
+			n.orig.poner("a.txt", []byte("A"), 1)
+			n.orig.poner("b.txt", []byte("B"), 1)
+			n.orig.poner("c.txt", []byte("C"), 1)
+			n.orig.misma(true)
+			pedir(t, n.url+"/a.txt", "o1")
+			pedir(t, n.url+"/b.txt", "o2")
+			r, cuerpo := pedir(t, n.url+"/a.txt", "o3")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Hit || string(cuerpo) != "A" {
+				t.Fatalf("a.txt tenía que ser hit: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			orden := ordenEnMapa(t, n.vol)
+			if len(orden) != 2 || orden[0] != "b.txt" || orden[1] != "a.txt" {
+				t.Fatalf("tras el hit de a.txt el disco tenía que quedar b.txt, a.txt: %v", orden)
+			}
+			n.rearrancar(t)
+			n.borde.capacidad = 2
+			r, cuerpo = pedir(t, n.url+"/c.txt", "o4")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "C" {
+				t.Fatalf("c.txt: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if !strings.Contains(logDe(t, n.banco), "pedido=o4 expulsion recurso=b.txt") {
+				t.Fatalf("tras el reinicio tenía que salir b.txt, la menos usada:\n%s", logDe(t, n.banco))
+			}
+			r, cuerpo = pedir(t, n.url+"/a.txt", "o5")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Hit || string(cuerpo) != "A" {
+				t.Fatalf("a.txt tenía que seguir: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			hitsA := pedidosNporM(ncli, mPedidos, "oa", func(int) string { return "a.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, n.url, hitsA), protocolo.Hit, "A")
+			hitsC := pedidosNporM(ncli, mPedidos, "oc", func(int) string { return "c.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, n.url, hitsC), protocolo.Hit, "C")
+			r, _ = pedir(t, n.url+"/b.txt", "o6")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss {
+				t.Fatalf("b.txt expulsada volvió como %s", r.Header.Get(protocolo.CabResultado))
+			}
+		})
+	}
+}
+
+// Pedir saca la marca de ausencia vencida de memoria y vuelca: mapa.json
+// ya no la lleva, aunque siguiente no conteste. Corre con n=2, 3 y 4.
+func TestVolumenPedirSacaMarcaVencidaDelDisco(t *testing.T) {
+	for _, ncli := range nClientes {
+		t.Run(fmt.Sprintf("%d", ncli), func(t *testing.T) {
+			n := montarVolumen(t, 200*time.Millisecond, true)
+			r, _ := pedir(t, n.url+"/nada.txt", "m1")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.FileDoesntExist {
+				t.Fatalf("nada.txt: %s", r.Header.Get(protocolo.CabResultado))
+			}
+			if got := marcasEnMapa(t, n.vol); len(got) != 1 || got[0] != "nada.txt" {
+				t.Fatalf("mapa.json tenía que llevar la marca: %v", got)
+			}
+			n.avanzar(11 * time.Second)
+			n.oyente.Cerrar()
+			got := pedirJuntos(t, n.url, pedidosMismoNombre(ncli, "mx", "nada.txt"))
+			for _, p := range got {
+				if p.resultado != protocolo.Rechaza {
+					t.Fatalf("siguiente callado: %s %s", p.pedido, p.resultado)
+				}
+			}
+			comprobarSinMarcas(t, marcasAusencia(n.borde), "el mapa")
+			comprobarSinMarcas(t, marcasEnMapa(t, n.vol), "mapa.json")
+			n.rearrancar(t)
+			comprobarSinMarcas(t, marcasAusencia(n.borde), "el mapa tras rearrancar")
+			comprobarSinMarcas(t, marcasEnMapa(t, n.vol), "mapa.json tras rearrancar")
+		})
 	}
 }
 

@@ -12,7 +12,7 @@
 // El mismo manejador se sirve por net/http (quien publica) y por
 // protocolo.Servir sobre transporte (los bordes).
 //
-// Concurrencia (F2-J11, propuesta de Samy, pendiente del cierre con Rubén):
+// Concurrencia (F2-J11, cerrada por los dos el 21 dic):
 // varios pedidos entran a la vez; un cerrojo protege la tabla de versiones y
 // cada lectura o escritura de disco con su versión. El cerrojo no se
 // sostiene mientras se manda un archivo ni mientras se avisa a los bordes.
