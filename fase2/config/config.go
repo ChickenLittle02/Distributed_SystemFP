@@ -1,14 +1,16 @@
-// Package config lee la configuración de arranque de la fase 2 (F2-J01, F2-J12, F2-R15, F2-R22, F2-R23, F2-R24).
+// Package config lee la configuración de arranque de la fase 2 (F2-J01, F2-J12, F2-R06, F2-R15, F2-R17, F2-R22, F2-R23, F2-R24).
 //
 // Responsabilidad: direcciones, lista de bordes (de largo N), número de
 // clientes (M), TTL, STALE_LIMIT, ttl de la marca de ausencia, capacidad,
-// plazo, carpetas, `siguiente`, `respaldo` y `volumen`. Es el «arranque
-// estático»: la lista de miembros está escrita aquí, nadie la descubre.
-// Cada caché pide a `siguiente`. `siguiente` vacía, en una caché, cae en
-// `origen_canal` para la corrida plana. `respaldo` lo lee solo el nodo
-// pegado al origen; este paquete no elige entre los dos. `volumen` vacía
-// quiere decir que el nodo arranca sin copias. No hace: no abre sockets
-// y no deja escrito cuántos bordes hay.
+// plazo, carpetas, `siguiente`, `respaldo`, `ventana_primario_segundos` y
+// `volumen`. Es el «arranque estático»: la lista de miembros está escrita
+// aquí, nadie la descubre. Cada caché pide a `siguiente`. `siguiente`
+// vacía, en una caché, cae en `origen_canal` para la corrida plana.
+// `respaldo` lo lee solo el nodo pegado al origen; este paquete no elige
+// entre los dos. `ventana_primario_segundos` vacía queda igual que el
+// plazo. `stale_limit_segundos` vacía queda en 60. `volumen` vacía
+// quiere decir que el nodo arranca sin copias.
+// No hace: no abre sockets y no deja escrito cuántos bordes hay.
 // Variables de entorno P20_TTL, P20_STALE_LIMIT (segundos) y P20_CAPACIDAD
 // acortan una corrida, como en la fase 1 (README). P20_ESCUCHA, si es una
 // IP literal, cambia solo el host donde este proceso abre el socket.
@@ -45,25 +47,26 @@ type Intermedia struct {
 
 // Config es la configuración completa.
 type Config struct {
-	OrigenHTTP  string     `json:"origen_http"`  // publicar (PUT/DELETE) y GET, net/http
-	OrigenCanal string     `json:"origen_canal"` // canal del origen, por transporte
-	Siguiente   string     `json:"siguiente"`    // a quién pide el borde; vacía usa origen_canal
-	Respaldo    string     `json:"respaldo"`     // par del primario; lo usa F2-R17
-	Jerarquia   bool       `json:"jerarquia"`    // true: el borde pide a la intermedia
-	Intermedia  Intermedia `json:"intermedia"`
-	Bordes      []Borde    `json:"bordes"`
-	Clientes    int        `json:"clientes"`
-	TTL         float64    `json:"ttl_segundos"`
-	StaleLimit  float64    `json:"stale_limit_segundos"`
-	TTLAusencia float64    `json:"ttl_ausencia_segundos"` // 404 recordado; 0 queda en 10
-	Capacidad   int        `json:"capacidad"`             // bytes por caché; 0 queda en 160
-	Expulsion   string     `json:"expulsion"`             // solo LRU; FIFO no entra
-	Timeout     float64    `json:"timeout_segundos"`
-	EvitarBorde float64    `json:"evitar_borde_segundos"`
-	Cifrado     bool       `json:"cifrado"`
-	Contenido   string     `json:"contenido"`
-	Logs        string     `json:"logs"`
-	Volumen     string     `json:"volumen"` // carpeta del mapa; vacía arranca vacío
+	OrigenHTTP      string     `json:"origen_http"`               // publicar (PUT/DELETE) y GET, net/http
+	OrigenCanal     string     `json:"origen_canal"`              // canal del origen, por transporte
+	Siguiente       string     `json:"siguiente"`                 // a quién pide el borde; vacía usa origen_canal
+	Respaldo        string     `json:"respaldo"`                  // par del primario; lo usa F2-R17
+	VentanaPrimario float64    `json:"ventana_primario_segundos"` // 0 queda igual que el plazo
+	Jerarquia       bool       `json:"jerarquia"`                 // true: el borde pide a la intermedia
+	Intermedia      Intermedia `json:"intermedia"`
+	Bordes          []Borde    `json:"bordes"`
+	Clientes        int        `json:"clientes"`
+	TTL             float64    `json:"ttl_segundos"`
+	StaleLimit      float64    `json:"stale_limit_segundos"`
+	TTLAusencia     float64    `json:"ttl_ausencia_segundos"` // 404 recordado; 0 queda en 10
+	Capacidad       int        `json:"capacidad"`             // bytes por caché; 0 queda en 160
+	Expulsion       string     `json:"expulsion"`             // solo LRU; FIFO no entra
+	Timeout         float64    `json:"timeout_segundos"`
+	EvitarBorde     float64    `json:"evitar_borde_segundos"`
+	Cifrado         bool       `json:"cifrado"`
+	Contenido       string     `json:"contenido"`
+	Logs            string     `json:"logs"`
+	Volumen         string     `json:"volumen"` // carpeta del mapa; vacía arranca vacío
 
 	// Proceso del respaldo (F2-S22). Respaldo, arriba, es su canal: lo usan
 	// F2-R17 y la réplica de F2-S23. RespaldoHTTP: donde atiende GET por
@@ -100,6 +103,12 @@ func Cargar(ruta string) (*Config, error) {
 	if c.TTLAusencia == 0 {
 		c.TTLAusencia = 10
 	}
+	if c.StaleLimit == 0 {
+		c.StaleLimit = 60
+	}
+	if c.VentanaPrimario == 0 {
+		c.VentanaPrimario = c.Timeout
+	}
 	if c.Expulsion == "" {
 		c.Expulsion = "LRU"
 	}
@@ -116,6 +125,8 @@ func (c *Config) Validar() error {
 		return errors.New("hace falta al menos un borde")
 	case c.Timeout <= 0:
 		return errors.New("timeout_segundos tiene que ser mayor que cero")
+	case c.VentanaPrimario < 0:
+		return errors.New("ventana_primario_segundos no puede ser negativa")
 	case c.OrigenHTTP == "" || c.OrigenCanal == "":
 		return errors.New("faltan las direcciones del origen")
 	case c.Jerarquia && (c.Intermedia.Nombre == "" || c.Intermedia.Canal == ""):
@@ -248,14 +259,31 @@ func (c *Config) ParaIntermedia() *Config {
 }
 
 // ParaTTL, ParaStale, ParaEvitar y ParaTTLAusencia devuelven los tiempos como Duration.
-func (c *Config) ParaTTL() time.Duration    { return segundos(c.TTL) }
-func (c *Config) ParaStale() time.Duration  { return segundos(c.StaleLimit) }
+func (c *Config) ParaTTL() time.Duration { return segundos(c.TTL) }
+func (c *Config) ParaStale() time.Duration {
+	if c.StaleLimit <= 0 {
+		return 60 * time.Second
+	}
+	return segundos(c.StaleLimit)
+}
 func (c *Config) ParaEvitar() time.Duration { return segundos(c.EvitarBorde) }
 func (c *Config) ParaTTLAusencia() time.Duration {
 	if c.TTLAusencia <= 0 {
 		return 10 * time.Second
 	}
 	return segundos(c.TTLAusencia)
+}
+
+// ParaVentanaPrimario es cuánto se aparta al primario tras un timeout o
+// un nodo_caido. Vacía, vale lo mismo que el plazo.
+//
+// Entra: nada. Sale: esa duración.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) ParaVentanaPrimario() time.Duration {
+	if c.VentanaPrimario <= 0 {
+		return c.Plazo()
+	}
+	return segundos(c.VentanaPrimario)
 }
 
 func segundos(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }

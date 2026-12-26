@@ -29,8 +29,11 @@ func TestCapacidadYPoliticaPorDefecto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Capacidad != 160 || c.Expulsion != "LRU" || c.TTLAusencia != 10 || c.Volumen != "" {
-		t.Fatalf("capacidad=%d expulsion=%s ttl_ausencia=%v volumen=%q", c.Capacidad, c.Expulsion, c.TTLAusencia, c.Volumen)
+	if c.Capacidad != 160 || c.Expulsion != "LRU" || c.TTLAusencia != 10 || c.Volumen != "" || c.StaleLimit != 60 {
+		t.Fatalf("capacidad=%d expulsion=%s ttl_ausencia=%v volumen=%q stale=%v", c.Capacidad, c.Expulsion, c.TTLAusencia, c.Volumen, c.StaleLimit)
+	}
+	if c.VentanaPrimario != 1 {
+		t.Fatalf("ventana_primario=%v; sin la clave tiene que quedar igual que el plazo", c.VentanaPrimario)
 	}
 }
 

@@ -4,7 +4,9 @@
 // aviso se escribe mapa.json. Al arrancar, Nuevo lo lee a memoria.
 // Reconciliar recorre los nombres contra siguiente, un GET por nombre,
 // un intento, sin X-Version-Local: siguiente manda el archivo y se
-// compara el hash. Si siguiente calla, se deja lo cargado y el pase termina.
+// compara el hash. Si este nodo está pegado al origen y el primario
+// calla, se prueba el respaldo. Si callan, se deja lo cargado y el
+// pase termina.
 package borde
 
 import (
@@ -20,7 +22,6 @@ import (
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro"
-	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
 )
 
 const archivoMapa = "mapa.json"
@@ -183,9 +184,11 @@ func (b *Borde) volcar() {
 // dice que no está (404). Un 304 no confirma la copia: sin cuerpo no
 // hay hash que comparar. Misma versión y mismo hash: la copia se queda;
 // el vencimiento guardado decide si está fresca. Versión mayor, otro
-// hash o un borrado: se tira. Si siguiente calla: anota timeout o
-// nodo_caido con destino=siguiente, deja lo que queda y no reintenta.
-// El próximo miss lo vuelve a intentar.
+// hash o un borrado: se tira. Si este nodo está pegado al origen y el
+// primario calla, pedirArriba prueba el respaldo (F2-R17). Si siguiente
+// calla y no hay respaldo, o si callan los dos: anota timeout o
+// nodo_caido, deja lo que queda y no reintenta. El próximo miss lo
+// vuelve a intentar.
 func (b *Borde) Reconciliar() {
 	if b.volumen == "" {
 		return
@@ -209,8 +212,6 @@ func (b *Borde) Reconciliar() {
 		nombres = append(nombres, nombre)
 		vistas[nombre] = vista{version: c.version, hash: c.hash, ausente: c.ausente}
 	}
-	destino := b.cfg.HaciaArriba()
-	plazo := b.cfg.Plazo()
 	b.mu.Unlock()
 	suelto = true
 
@@ -219,14 +220,9 @@ pase:
 	for _, nombre := range nombres {
 		v := vistas[nombre]
 		cab := map[string]string{protocolo.CabPedidoID: "arranque"}
-		resp, err := protocolo.Pedir(destino, plazo, http.MethodGet, "/"+nombre, cab, nil)
+		resp, destino, err := b.pedirArriba("arranque", nombre, cab)
 		if err != nil {
-			clase := string(transporte.NodoCaido)
-			var f *transporte.Fallo
-			if errors.As(err, &f) {
-				clase = string(f.Clase)
-			}
-			registro.Registrar(b.nombre, "arranque", clase, registro.D("destino", "siguiente"))
+			registro.Registrar(b.nombre, "arranque", claseFallo(err), registro.D("destino", destino))
 			registro.Registrar(b.nombre, "arranque", "reconcilia",
 				registro.D("recurso", nombre), registro.D("resultado", "calla"))
 			break pase
@@ -257,7 +253,7 @@ pase:
 			cambio = true
 		default:
 			registro.Registrar(b.nombre, "arranque", "nodo_caido",
-				registro.D("destino", "siguiente"), registro.D("causa", "estado_"+strconv.Itoa(resp.Estado)))
+				registro.D("destino", destino), registro.D("causa", "estado_"+strconv.Itoa(resp.Estado)))
 			registro.Registrar(b.nombre, "arranque", "reconcilia",
 				registro.D("recurso", nombre), registro.D("resultado", "calla"))
 			break pase

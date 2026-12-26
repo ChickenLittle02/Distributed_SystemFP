@@ -21,6 +21,7 @@
   "capacidad": 160,
   "expulsion": "LRU",
   "timeout_segundos": 2,
+  "ventana_primario_segundos": 2,
   "evitar_borde_segundos": 10,
   "cifrado": false,
   "contenido": "contenido",

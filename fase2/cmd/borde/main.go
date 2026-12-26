@@ -1,13 +1,16 @@
-// Comando borde: arranca un borde nativo (F2-R03, F2-R05, F2-R15, F2-R22, F2-R24)
+// Comando borde: arranca un borde nativo (F2-R03, F2-R05, F2-R06, F2-R15, F2-R17, F2-R22, F2-R24)
 // o la intermedia (-nombre intermedia). El lector abre GET /<recurso> en la
 // dirección de ese borde. La bajada sale por protocolo.Pedir hacia
-// siguiente. El canal se escucha aparte, con transporte.Escuchar y
-// protocolo.Servir: ahí entra POST /_invalidar/<recurso>. En la
-// intermedia el mismo canal atiende también el GET de los bordes, y no
-// hay dirección de lector. La caché no abre esos sockets y no resuelve
-// nombres: siguiente y canal son IP literales. Si volumen está escrita,
-// cada nodo usa volumen/<nombre>. Nuevo carga el mapa y Reconciliar lo
-// recorre contra siguiente, sin X-Version-Local, antes de atender.
+// siguiente. Si este nodo está pegado al origen y el primario no
+// contesta, el mismo GET sale una vez hacia respaldo. Si nadie
+// contesta, STALE_LIMIT decide si se entrega la copia vencida. El canal se
+// escucha aparte, con transporte.Escuchar y protocolo.Servir: ahí entra
+// POST /_invalidar/<recurso>. En la intermedia el mismo canal atiende
+// también el GET de los bordes, y no hay dirección de lector. La caché
+// no abre esos sockets y no resuelve nombres: siguiente, respaldo y
+// canal son IP literales. Si volumen está escrita, cada nodo usa
+// volumen/<nombre>. Nuevo carga el mapa y Reconciliar lo recorre
+// contra siguiente, sin X-Version-Local, antes de atender.
 // En Docker es un proceso por contenedor:
 // docker run IMAGEN borde -nombre borde-1 -config ...
 // P20_ESCUCHA=0.0.0.0 abre el puerto en todas las interfaces del
@@ -55,6 +58,7 @@ func main() {
 			registro.D("canal", cfg.Intermedia.Canal),
 			registro.D("escucha", canal.Direccion()),
 			registro.D("siguiente", cfg.SiguienteDeIntermedia()),
+			registro.D("respaldo", cfg.Respaldo),
 			registro.D("capacidad", cfg.Capacidad), registro.D("expulsion", cfg.Expulsion),
 			registro.D("volumen", cfgInter.Volumen))
 		select {}
@@ -84,6 +88,7 @@ func main() {
 		registro.D("direccion", yo.Direccion), registro.D("escucha", httpEscucha),
 		registro.D("canal", yo.Canal), registro.D("escucha_canal", canal.Direccion()),
 		registro.D("siguiente", cfg.SiguienteDelBorde()),
+		registro.D("respaldo", cfg.Respaldo),
 		registro.D("capacidad", cfg.Capacidad), registro.D("expulsion", cfg.Expulsion),
 		registro.D("volumen", cfgBorde.Volumen))
 	srv := &http.Server{Addr: httpEscucha, Handler: nodo.Handler()}

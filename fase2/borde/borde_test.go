@@ -37,6 +37,8 @@ type origenFalso struct {
 	espera         chan struct{} // si no es nil y el recurso está en frenar, no contesta
 	frenar         string
 	entro          chan struct{}
+	callado        bool // si true, ningún GET contesta
+	sinVersion     bool // 200 sin X-Version: respuesta_invalida
 }
 
 func nuevoOrigen() *origenFalso {
@@ -87,17 +89,21 @@ func (o *origenFalso) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if local != "" {
 		o.vioLocal = true
 	}
-	esperar := o.espera != nil && recurso == o.frenar
+	esperar := o.callado || (o.espera != nil && recurso == o.frenar)
 	datos, ok := o.archivos[recurso]
 	version := o.version[recurso]
 	entro := o.entro
 	espera := o.espera
 	confirmar := o.confirmarMisma
+	sinVersion := o.sinVersion
 	o.mu.Unlock()
 
-	if esperar {
+	if esperar && espera != nil {
 		if entro != nil {
-			entro <- struct{}{}
+			select {
+			case entro <- struct{}{}:
+			default:
+			}
 		}
 		<-espera
 	}
@@ -106,7 +112,9 @@ func (o *origenFalso) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
+	if !sinVersion {
+		w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
+	}
 	if confirmar && local == strconv.Itoa(version) {
 		w.Header().Set(protocolo.CabMisma, "si")
 		w.WriteHeader(http.StatusNotModified)
@@ -148,6 +156,7 @@ func montar(t *testing.T, plazo time.Duration) *banco {
 	cfg := &config.Config{
 		OrigenCanal: l.Direccion(),
 		TTL:         30,
+		StaleLimit:  60,
 		Timeout:     plazo.Seconds(),
 	}
 	b := Nuevo("borde-1", cfg)
@@ -419,9 +428,12 @@ func TestNombreInvalidoNoPide(t *testing.T) {
 	}
 }
 
-// Con el origen callado no hay copia que servir: rechaza, y la copia vieja no se entrega.
+// Con el origen callado y la copia dentro de STALE_LIMIT se entrega
+// sirve_obsoleta. El silencio no se espera para siempre. Al volver
+// el origen, la copia sigue ahí y se revalida.
 func TestOrigenCalladoEsRechazaYNoSirveLoVencido(t *testing.T) {
 	b := montar(t, 200*time.Millisecond)
+	b.borde.azar = func(int) int { return 0 }
 	b.orig.poner("apunte.txt", []byte("hola"), 1)
 	pedir(t, b.url+"/apunte.txt", "c1")
 	b.avanzar(33 * time.Second)
@@ -444,12 +456,12 @@ func TestOrigenCalladoEsRechazaYNoSirveLoVencido(t *testing.T) {
 	if time.Since(inicio) > time.Second {
 		t.Fatalf("esperó %s; el plazo era 200 ms", time.Since(inicio))
 	}
-	if r.StatusCode != http.StatusServiceUnavailable || r.Header.Get(protocolo.CabResultado) != protocolo.Rechaza || len(cuerpo) != 0 {
-		t.Fatalf("callado: %d %s %q", r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
+	if r.StatusCode != 200 || r.Header.Get(protocolo.CabResultado) != protocolo.SirveObsoleta || string(cuerpo) != "hola" {
+		t.Fatalf("callado dentro del límite: %d %s %q", r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
 	}
 	log := logDe(t, b)
-	if !strings.Contains(log, "pedido=c2 timeout destino=siguiente") || !strings.Contains(log, "pedido=c2 rechaza recurso=apunte.txt causa=timeout") {
-		t.Fatalf("falta el timeout:\n%s", log)
+	if !strings.Contains(log, "pedido=c2 timeout destino=siguiente") || !strings.Contains(log, "pedido=c2 origen_no_responde") || !strings.Contains(log, "pedido=c2 sirve_obsoleta") {
+		t.Fatalf("falta el timeout o sirve_obsoleta:\n%s", log)
 	}
 	close(suelta)
 
@@ -886,6 +898,46 @@ func frenarOrigen(t *testing.T, b *banco, recurso string) (entro <-chan struct{}
 	b.orig.entro = llegada
 	b.orig.mu.Unlock()
 	return llegada, soltar
+}
+
+// callarOrigen deja todos los GET esperando hasta el Cleanup. El borde
+// ve timeout y aplica STALE_LIMIT.
+func callarOrigen(t *testing.T, o *origenFalso) {
+	t.Helper()
+	sigue := make(chan struct{})
+	var unaVez sync.Once
+	t.Cleanup(func() {
+		unaVez.Do(func() {
+			select {
+			case <-sigue:
+			default:
+				close(sigue)
+			}
+		})
+	})
+	o.mu.Lock()
+	o.callado = true
+	o.espera = sigue
+	o.frenar = ""
+	o.mu.Unlock()
+}
+
+// despertarOrigen vuelve a contestar. Quien estaba esperando el silencio
+// sale y el GET siguiente ya recibe el archivo.
+func despertarOrigen(o *origenFalso) {
+	o.mu.Lock()
+	o.callado = false
+	espera := o.espera
+	o.espera = nil
+	o.frenar = ""
+	o.mu.Unlock()
+	if espera != nil {
+		select {
+		case <-espera:
+		default:
+			close(espera)
+		}
+	}
 }
 
 // Copia vencida, origen frenado, y un aviso marca la copia antes del 304.
@@ -2512,14 +2564,15 @@ func TestTTLDe3SegundosNoSumaAzar(t *testing.T) {
 // tiene siguiente = canal de la intermedia y no lleva la dirección del
 // origen. La intermedia pide al origen y reenvía el aviso al paquete.
 type jerarquia struct {
-	orig       *origenFalso
-	inter      *Borde
-	canalInter string
-	urls       []string
-	canales    []string
-	bordes     []*Borde
-	logs       string
-	reloj      time.Time
+	orig        *origenFalso
+	inter       *Borde
+	canalInter  string
+	oyenteInter *transporte.Oyente
+	urls        []string
+	canales     []string
+	bordes      []*Borde
+	logs        string
+	reloj       time.Time
 }
 
 func montarJerarquia(t *testing.T, n int, plazo time.Duration, viva bool) *jerarquia {
@@ -2543,10 +2596,11 @@ func montarJerarquia(t *testing.T, n int, plazo time.Duration, viva bool) *jerar
 	}
 	canalInter := lInter.Direccion()
 	cfgInter := &config.Config{
-		Siguiente: lOrig.Direccion(),
-		TTL:       30,
-		Timeout:   plazo.Seconds(),
-		Capacidad: 160,
+		Siguiente:  lOrig.Direccion(),
+		TTL:        30,
+		StaleLimit: 60,
+		Timeout:    plazo.Seconds(),
+		Capacidad:  160,
 	}
 	inter := Nuevo("intermedia", cfgInter)
 	inter.ahora = func() time.Time { return ahora }
@@ -2561,14 +2615,18 @@ func montarJerarquia(t *testing.T, n int, plazo time.Duration, viva bool) *jerar
 		orig: orig, inter: inter, canalInter: canalInter,
 		logs: filepath.Join(dir, "logs"), reloj: ahora,
 	}
+	if viva {
+		j.oyenteInter = lInter
+	}
 	var paquete []config.Borde
 	for i := 0; i < n; i++ {
 		nombre := fmt.Sprintf("borde-%d", i+1)
 		cfg := &config.Config{
-			Siguiente: canalInter,
-			TTL:       30,
-			Timeout:   plazo.Seconds(),
-			Capacidad: 160,
+			Siguiente:  canalInter,
+			TTL:        30,
+			StaleLimit: 60,
+			Timeout:    plazo.Seconds(),
+			Capacidad:  160,
 		}
 		b := Nuevo(nombre, cfg)
 		b.ahora = func() time.Time { return ahora }
@@ -2595,6 +2653,15 @@ func (j *jerarquia) avanzarBordes(d time.Duration) {
 	for _, b := range j.bordes {
 		b.ahora = func() time.Time { return ahora }
 	}
+}
+
+// avanzarReloj mueve el reloj de los bordes y el de la intermedia.
+// STALE_LIMIT cuenta la edad en cada caché: si solo se mueve el borde,
+// la intermedia seguiría fresca y no aplicaría el límite.
+func (j *jerarquia) avanzarReloj(d time.Duration) {
+	j.avanzarBordes(d)
+	ahora := j.reloj
+	j.inter.ahora = func() time.Time { return ahora }
 }
 
 func (j *jerarquia) log(t *testing.T, nombre string) string {
@@ -3055,6 +3122,7 @@ func montarVolumen(t *testing.T, plazo time.Duration, conVolumen bool) *bancoVol
 	cfg := &config.Config{
 		OrigenCanal: l.Direccion(),
 		TTL:         30,
+		StaleLimit:  60,
 		Timeout:     plazo.Seconds(),
 		Volumen:     vol,
 	}
@@ -3403,5 +3471,1113 @@ func TestCuerpoMayorQue16MiBLlegaEntero(t *testing.T) {
 	}
 	if b.orig.cuantos() != 1 {
 		t.Fatalf("el origen vio %d GET", b.orig.cuantos())
+	}
+}
+
+// bancoRespaldo es un borde pegado al origen: primario y respaldo, cada
+// uno con su origen falso y su oyente. El reloj del borde se mueve a mano.
+type bancoRespaldo struct {
+	*banco
+	resp  *origenFalso
+	lOrig *transporte.Oyente
+	lResp *transporte.Oyente
+}
+
+func montarConRespaldo(t *testing.T, plazo time.Duration) *bancoRespaldo {
+	t.Helper()
+	orig := nuevoOrigen()
+	lOrig, err := transporte.Escuchar("127.0.0.1:0", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lOrig.Cerrar() })
+	go protocolo.Servir(lOrig, orig)
+
+	resp := nuevoOrigen()
+	lResp, err := transporte.Escuchar("127.0.0.1:0", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lResp.Cerrar() })
+	go protocolo.Servir(lResp, resp)
+
+	dir := t.TempDir()
+	registro.Configurar(filepath.Join(dir, "logs"))
+	registro.Consola(nil)
+	ahora := time.Date(2026, 12, 22, 13, 0, 0, 0, time.Local)
+	cfg := &config.Config{
+		OrigenCanal:     lOrig.Direccion(),
+		Siguiente:       lOrig.Direccion(),
+		Respaldo:        lResp.Direccion(),
+		TTL:             30,
+		StaleLimit:      60,
+		Timeout:         plazo.Seconds(),
+		VentanaPrimario: 2,
+	}
+	b := Nuevo("borde-1", cfg)
+	b.ahora = func() time.Time { return ahora }
+	avisos, err := transporte.Escuchar("127.0.0.1:0", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { avisos.Cerrar() })
+	go protocolo.Servir(avisos, b.Avisos())
+	srv := httptest.NewServer(b.Handler())
+	t.Cleanup(srv.Close)
+	base := &banco{
+		borde: b, url: srv.URL, canal: avisos.Direccion(), orig: orig,
+		logs: filepath.Join(dir, "logs"), reloj: ahora,
+	}
+	return &bancoRespaldo{banco: base, resp: resp, lOrig: lOrig, lResp: lResp}
+}
+
+func (b *bancoRespaldo) avanzarReloj(d time.Duration) {
+	b.avanzar(d)
+}
+
+// Primario callado y respaldo con el archivo: n clientes piden n archivos
+// y el lector los recibe. Después cada uno hace m hits.
+func TestPrimarioCalladoPideAlRespaldo(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			quiere := map[string]respuestaCliente{}
+			var primeros []respuestaCliente
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				cuerpo := cuerpoArchivo(nombre)
+				br.resp.poner(nombre, []byte(cuerpo), 1)
+				pedido := fmt.Sprintf("r-%d", i+1)
+				primeros = append(primeros, respuestaCliente{pedido: pedido, recurso: nombre})
+				quiere[pedido] = respuestaCliente{pedido: pedido, recurso: nombre, resultado: protocolo.Miss, cuerpo: cuerpo}
+			}
+			br.lOrig.Cerrar()
+
+			got := pedirJuntos(t, br.url, primeros)
+			comprobarCadaUnoElSuyo(t, got, quiere)
+			if br.resp.cuantos() != n {
+				t.Fatalf("el respaldo vio %d GET, se esperaban %d", br.resp.cuantos(), n)
+			}
+			log := logDe(t, br.banco)
+			if !strings.Contains(log, "nodo_caido destino=siguiente") && !strings.Contains(log, "timeout destino=siguiente") {
+				t.Fatalf("falta el fallo del primario:\n%s", log)
+			}
+
+			hits := pedidosNporM(n, mPedidos, "rh", func(i int) string { return nombreArchivo(i) })
+			quiereHit := map[string]respuestaCliente{}
+			for _, p := range hits {
+				quiereHit[p.pedido] = respuestaCliente{
+					pedido: p.pedido, recurso: p.recurso,
+					resultado: protocolo.Hit, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			got = pedirJuntos(t, br.url, hits)
+			comprobarCadaUnoElSuyo(t, got, quiereHit)
+			if br.resp.cuantos() != n {
+				t.Fatalf("los hits no tenían que volver al respaldo, vio %d", br.resp.cuantos())
+			}
+		})
+	}
+}
+
+// Un segundo pedido dentro de la ventana no vuelve a esperar el plazo
+// del primario. El log dice primario_apartado.
+func TestVentanaNoPagaPlazoDelPrimario(t *testing.T) {
+	br := montarConRespaldo(t, 200*time.Millisecond)
+	br.resp.poner("apunte.txt", []byte("hola"), 1)
+	br.orig.poner("apunte.txt", []byte("primario"), 1)
+	suelta := make(chan struct{})
+	br.orig.mu.Lock()
+	br.orig.espera = suelta
+	br.orig.frenar = "apunte.txt"
+	br.orig.mu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-suelta:
+		default:
+			close(suelta)
+		}
+	})
+
+	inicio := time.Now()
+	r, cuerpo := pedir(t, br.url+"/apunte.txt", "v1")
+	if time.Since(inicio) > time.Second {
+		t.Fatalf("el primero esperó %s", time.Since(inicio))
+	}
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "hola" {
+		t.Fatalf("primero: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if !strings.Contains(logDe(t, br.banco), "pedido=v1 timeout destino=siguiente") {
+		t.Fatalf("falta el timeout del primario:\n%s", logDe(t, br.banco))
+	}
+
+	br.orig.mu.Lock()
+	br.orig.frenar = "otro.txt"
+	br.orig.mu.Unlock()
+	br.resp.poner("otro.txt", []byte("dos"), 1)
+
+	inicio = time.Now()
+	r, cuerpo = pedir(t, br.url+"/otro.txt", "v2")
+	if time.Since(inicio) > 150*time.Millisecond {
+		t.Fatalf("dentro de la ventana pagó el plazo del primario: %s", time.Since(inicio))
+	}
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "dos" {
+		t.Fatalf("ventana: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	log := logDe(t, br.banco)
+	if !strings.Contains(log, "pedido=v2 primario_apartado") {
+		t.Fatalf("falta primario_apartado:\n%s", log)
+	}
+	if br.orig.cuantos() != 1 {
+		t.Fatalf("dentro de la ventana el primario vio %d GET", br.orig.cuantos())
+	}
+}
+
+// Un 404 del primario no se prueba en el respaldo, aunque el respaldo
+// tenga el archivo.
+func Test404DelPrimarioNoPruebaRespaldo(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, time.Second)
+			br.resp.poner("nada.txt", []byte("en-respaldo"), 1)
+			pedidos := make([]respuestaCliente, n)
+			for i := 0; i < n; i++ {
+				pedidos[i] = respuestaCliente{pedido: fmt.Sprintf("z-%d", i+1), recurso: "nada.txt"}
+			}
+			got := pedirJuntos(t, br.url, pedidos)
+			for _, r := range got {
+				if r.err != nil {
+					t.Fatal(r.err)
+				}
+				if r.estado != http.StatusNotFound || r.resultado != protocolo.FileDoesntExist {
+					t.Fatalf("%s: %d %s", r.pedido, r.estado, r.resultado)
+				}
+			}
+			if br.orig.cuantos() != 1 {
+				t.Fatalf("el primario vio %d GET", br.orig.cuantos())
+			}
+			if br.resp.cuantos() != 0 {
+				t.Fatalf("el 404 no tenía que ir al respaldo, vio %d", br.resp.cuantos())
+			}
+			if strings.Contains(logDe(t, br.banco), "primario_apartado") {
+				t.Fatalf("un 404 no aparta:\n%s", logDe(t, br.banco))
+			}
+		})
+	}
+}
+
+// Pasada la ventana, un primario que ya contesta recibe el GET y el log
+// dice primario_de_vuelta.
+func TestPasadaVentanaPrimarioDeVuelta(t *testing.T) {
+	br := montarConRespaldo(t, 200*time.Millisecond)
+	br.resp.poner("apunte.txt", []byte("respaldo"), 1)
+	br.orig.poner("apunte.txt", []byte("primario"), 1)
+	br.lOrig.Cerrar()
+
+	r, cuerpo := pedir(t, br.url+"/apunte.txt", "d1")
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "respaldo" {
+		t.Fatalf("con primario caído: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+
+	lOrig, err := transporte.Escuchar(br.borde.cfg.OrigenCanal, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lOrig.Cerrar() })
+	go protocolo.Servir(lOrig, br.orig)
+	br.lOrig = lOrig
+
+	br.orig.poner("otro.txt", []byte("primario"), 1)
+	br.avanzarReloj(2 * time.Second)
+	r, cuerpo = pedir(t, br.url+"/otro.txt", "d2")
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "primario" {
+		t.Fatalf("al volver: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if !strings.Contains(logDe(t, br.banco), "pedido=d2 primario_de_vuelta") {
+		t.Fatalf("falta primario_de_vuelta:\n%s", logDe(t, br.banco))
+	}
+	if br.orig.cuantos() != 1 {
+		t.Fatalf("el primario vio %d GET", br.orig.cuantos())
+	}
+	if br.resp.cuantos() != 1 {
+		t.Fatalf("pasada la ventana el respaldo no tenía que ver otro GET, vio %d", br.resp.cuantos())
+	}
+}
+
+// Una copia invalidada no se revalida contra el respaldo: el GET va sin
+// X-Version-Local.
+func TestInvalidadaPideEnteroAlRespaldo(t *testing.T) {
+	br := montarConRespaldo(t, time.Second)
+	br.orig.poner("apunte.txt", []byte("viejo"), 1)
+	pedir(t, br.url+"/apunte.txt", "i1")
+	avisar(t, br.banco, "apunte.txt", "i2", "2", false)
+	br.resp.poner("apunte.txt", []byte("nuevo"), 2)
+	br.lOrig.Cerrar()
+
+	r, cuerpo := pedir(t, br.url+"/apunte.txt", "i3")
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "nuevo" {
+		t.Fatalf("invalidada: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if br.resp.versionLocal(0) != "" {
+		t.Fatalf("la invalidada mandó X-Version-Local %q al respaldo", br.resp.versionLocal(0))
+	}
+	if !strings.Contains(logDe(t, br.banco), "pedido=i3 miss recurso=apunte.txt causa=invalidada") {
+		t.Fatalf("falta causa=invalidada:\n%s", logDe(t, br.banco))
+	}
+}
+
+// Copia vencida, primario callado, respaldo confirma la misma versión:
+// 304, revalida renovo=si y hit, sin volver a guardar.
+func TestRevalidaContraRespaldoEsHit(t *testing.T) {
+	br := montarConRespaldo(t, 200*time.Millisecond)
+	br.orig.poner("apunte.txt", []byte("hola"), 1)
+	pedir(t, br.url+"/apunte.txt", "e1")
+	br.avanzarReloj(33 * time.Second)
+	br.resp.poner("apunte.txt", []byte("hola"), 1)
+	br.resp.misma(true)
+	br.lOrig.Cerrar()
+
+	r, cuerpo := pedir(t, br.url+"/apunte.txt", "e2")
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Hit || string(cuerpo) != "hola" {
+		t.Fatalf("revalida respaldo: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if br.resp.versionLocal(0) != "1" {
+		t.Fatalf("el respaldo no vio X-Version-Local: %q", br.resp.versionLocal(0))
+	}
+	log := logDe(t, br.banco)
+	if !strings.Contains(log, "pedido=e2 revalida") || !strings.Contains(log, "renovo=si") {
+		t.Fatalf("falta revalida renovo=si:\n%s", log)
+	}
+	if strings.Contains(log, "pedido=e2 guarda") {
+		t.Fatalf("el 304 no tenía que volver a guardar:\n%s", log)
+	}
+}
+
+// Si callan los dos y no hay copia, rechaza. Con copia, entra STALE_LIMIT.
+func TestLosDosCalladosEsRechaza(t *testing.T) {
+	br := montarConRespaldo(t, 200*time.Millisecond)
+	br.lOrig.Cerrar()
+	br.lResp.Cerrar()
+	r, cuerpo := pedir(t, br.url+"/apunte.txt", "x1")
+	if r.StatusCode != http.StatusServiceUnavailable || r.Header.Get(protocolo.CabResultado) != protocolo.Rechaza || len(cuerpo) != 0 {
+		t.Fatalf("los dos callados: %d %s %q", r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	log := logDe(t, br.banco)
+	if !strings.Contains(log, "destino=siguiente") || !strings.Contains(log, "destino=respaldo") {
+		t.Fatalf("faltan los dos fallos:\n%s", log)
+	}
+}
+
+// Un borde detrás de la intermedia no lee respaldo, aunque la clave esté
+// escrita. Si la intermedia calla, no salta al origen ni al respaldo.
+func TestBordeDetrasDeIntermediaNoLeeRespaldo(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			j := montarJerarquia(t, n, 200*time.Millisecond, false)
+			resp := nuevoOrigen()
+			lResp, err := transporte.Escuchar("127.0.0.1:0", 2*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { lResp.Cerrar() })
+			go protocolo.Servir(lResp, resp)
+			resp.poner("apunte.txt", []byte("hola"), 1)
+			j.orig.poner("apunte.txt", []byte("hola"), 1)
+			for _, b := range j.bordes {
+				b.cfg.Respaldo = lResp.Direccion()
+				b.cfg.OrigenCanal = "127.0.0.1:1"
+			}
+			for i, url := range j.urls {
+				for m := 0; m < mPedidos; m++ {
+					r, cuerpo := pedir(t, url+"/apunte.txt", fmt.Sprintf("h-%d-%d", i+1, m+1))
+					if r.Header.Get(protocolo.CabResultado) != protocolo.Rechaza || len(cuerpo) != 0 {
+						t.Fatalf("borde %d: %s %q", i+1, r.Header.Get(protocolo.CabResultado), cuerpo)
+					}
+				}
+			}
+			if j.orig.cuantos() != 0 {
+				t.Fatalf("el origen vio %d GET", j.orig.cuantos())
+			}
+			if resp.cuantos() != 0 {
+				t.Fatalf("el borde detrás de la intermedia leyó el respaldo: %d GET", resp.cuantos())
+			}
+		})
+	}
+}
+
+// La intermedia está pegada al origen: si el primario calla, pide al
+// respaldo. El borde de abajo no conoce esa dirección.
+func TestIntermediaPideAlRespaldoSiPrimarioCalla(t *testing.T) {
+	j := montarJerarquia(t, 2, 2*time.Second, true)
+	resp := nuevoOrigen()
+	lResp, err := transporte.Escuchar("127.0.0.1:0", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lResp.Cerrar() })
+	go protocolo.Servir(lResp, resp)
+	resp.poner("apunte.txt", []byte("hola"), 1)
+	j.inter.cfg.OrigenCanal = j.inter.cfg.Siguiente
+	j.inter.cfg.Respaldo = lResp.Direccion()
+	j.inter.cfg.Timeout = 0.2
+
+	// El origen de la jerarquía sigue escuchando; se le pide que no
+	// conteste a tiempo cerrando no es posible sin el oyente. Se deja
+	// el origen frenado.
+	j.orig.poner("apunte.txt", []byte("primario"), 1)
+	suelta := make(chan struct{})
+	j.orig.mu.Lock()
+	j.orig.espera = suelta
+	j.orig.frenar = "apunte.txt"
+	j.orig.mu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-suelta:
+		default:
+			close(suelta)
+		}
+	})
+
+	r, cuerpo := pedir(t, j.urls[0]+"/apunte.txt", "p1")
+	if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "hola" {
+		t.Fatalf("intermedia: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if resp.cuantos() != 1 {
+		t.Fatalf("el respaldo vio %d GET", resp.cuantos())
+	}
+	if !strings.Contains(j.log(t, "intermedia"), "timeout destino=siguiente") {
+		t.Fatalf("la intermedia no anotó el silencio del primario:\n%s", j.log(t, "intermedia"))
+	}
+	if strings.Contains(j.log(t, "borde-1"), "destino=respaldo") {
+		t.Fatalf("el borde no tenía que nombrar el respaldo:\n%s", j.log(t, "borde-1"))
+	}
+}
+
+func comprobarTodosRechaza(t *testing.T, got []respuestaCliente) {
+	t.Helper()
+	for _, r := range got {
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		if r.estado != http.StatusServiceUnavailable || r.resultado != protocolo.Rechaza || r.cuerpo != "" {
+			t.Fatalf("%s: %d %s %q", r.pedido, r.estado, r.resultado, r.cuerpo)
+		}
+	}
+}
+
+func llenarNombres(t *testing.T, b *banco, n int, prefijo string) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		nombre := nombreArchivo(i)
+		b.orig.poner(nombre, []byte(cuerpoArchivo(nombre)), 1)
+		pedir(t, b.url+"/"+nombre, fmt.Sprintf("%s-%d", prefijo, i+1))
+	}
+}
+
+// Copia vencida dentro de STALE_LIMIT, origen callado. n clientes, cada
+// uno m pedidos de su archivo: todos reciben sirve_obsoleta.
+func TestStaleDentroDelLimite(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 200*time.Millisecond)
+			b.borde.capacidad = 4096
+			b.borde.azar = func(int) int { return 0 }
+			llenarNombres(t, b, n, "d0")
+			b.avanzar(33 * time.Second)
+			callarOrigen(t, b.orig)
+
+			pedidos := pedidosNporM(n, mPedidos, "d", func(i int) string { return nombreArchivo(i) })
+			got := pedirJuntos(t, b.url, pedidos)
+			quiere := map[string]respuestaCliente{}
+			for _, p := range pedidos {
+				quiere[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.SirveObsoleta, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, got, quiere)
+			log := logDe(t, b)
+			comprobarHistoriales(t, log, pedidos, nil)
+			if !strings.Contains(log, "origen_no_responde") {
+				t.Fatalf("falta origen_no_responde:\n%s", log)
+			}
+			for _, p := range pedidos {
+				h := historialDe(log, p.pedido)
+				if !strings.Contains(h, "sirve_obsoleta") {
+					t.Fatalf("%s no anotó sirve_obsoleta:\n%s", p.pedido, h)
+				}
+			}
+		})
+	}
+}
+
+// Edad 60 s: el límite es inclusivo. Sigue siendo sirve_obsoleta.
+func TestStaleEnElLimiteSirve(t *testing.T) {
+	b := montar(t, 200*time.Millisecond)
+	b.borde.azar = func(int) int { return 0 }
+	b.orig.poner("apunte.txt", []byte("hola"), 1)
+	pedir(t, b.url+"/apunte.txt", "e1")
+	b.avanzar(90 * time.Second)
+	callarOrigen(t, b.orig)
+	r, cuerpo := pedir(t, b.url+"/apunte.txt", "e2")
+	if r.StatusCode != 200 || r.Header.Get(protocolo.CabResultado) != protocolo.SirveObsoleta || string(cuerpo) != "hola" {
+		t.Fatalf("edad 60: %d %s %q", r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if !strings.Contains(logDe(t, b), "pedido=e2 sirve_obsoleta") || !strings.Contains(logDe(t, b), "edad_segundos=60") {
+		t.Fatalf("tenía que anotar edad 60:\n%s", logDe(t, b))
+	}
+}
+
+// Copia vencida fuera de STALE_LIMIT. n clientes, m pedidos: rechaza
+// causa=supera_limite. La copia no se borra: al volver el origen, miss.
+func TestStaleFueraDelLimite(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 200*time.Millisecond)
+			b.borde.capacidad = 4096
+			b.borde.azar = func(int) int { return 0 }
+			llenarNombres(t, b, n, "f0")
+			b.avanzar(91 * time.Second)
+			callarOrigen(t, b.orig)
+
+			pedidos := pedidosNporM(n, mPedidos, "f", func(i int) string { return nombreArchivo(i) })
+			comprobarTodosRechaza(t, pedirJuntos(t, b.url, pedidos))
+			log := logDe(t, b)
+			if !strings.Contains(log, "origen_no_responde") || !strings.Contains(log, "causa=supera_limite") {
+				t.Fatalf("falta supera_limite:\n%s", log)
+			}
+			if strings.Contains(log, "sirve_obsoleta") {
+				t.Fatalf("sirvió fuera del límite:\n%s", log)
+			}
+
+			despertarOrigen(b.orig)
+			r, cuerpo := pedir(t, b.url+"/"+nombreArchivo(0), "f-vuelta")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != cuerpoArchivo(nombreArchivo(0)) {
+				t.Fatalf("al volver: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if !strings.Contains(logDe(t, b), "pedido=f-vuelta miss recurso="+nombreArchivo(0)+" causa=expirada") {
+				t.Fatalf("la copia tenía que seguir, vencida:\n%s", logDe(t, b))
+			}
+		})
+	}
+}
+
+// Sin copia y origen callado: rechaza causa=no_esta. n clientes, m pedidos.
+func TestStaleSinCopiaEsRechaza(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 200*time.Millisecond)
+			b.borde.capacidad = 4096
+			for i := 0; i < n; i++ {
+				b.orig.poner(nombreArchivo(i), []byte(cuerpoArchivo(nombreArchivo(i))), 1)
+			}
+			callarOrigen(t, b.orig)
+			pedidos := pedidosNporM(n, mPedidos, "s", func(i int) string { return nombreArchivo(i) })
+			comprobarTodosRechaza(t, pedirJuntos(t, b.url, pedidos))
+			log := logDe(t, b)
+			if !strings.Contains(log, "edad_segundos=sin_copia") || !strings.Contains(log, "causa=no_esta") {
+				t.Fatalf("falta sin_copia:\n%s", log)
+			}
+		})
+	}
+}
+
+// Copia invalidada: STALE_LIMIT no la entrega, aunque la edad quepa.
+func TestStaleInvalidadaNoSeSirve(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 200*time.Millisecond)
+			b.borde.capacidad = 4096
+			llenarNombres(t, b, n, "i0")
+			for i := 0; i < n; i++ {
+				avisar(t, b, nombreArchivo(i), fmt.Sprintf("ia-%d", i+1), "2", false)
+			}
+			callarOrigen(t, b.orig)
+			pedidos := pedidosNporM(n, mPedidos, "i", func(i int) string { return nombreArchivo(i) })
+			comprobarTodosRechaza(t, pedirJuntos(t, b.url, pedidos))
+			log := logDe(t, b)
+			if !strings.Contains(log, "causa=invalidada") {
+				t.Fatalf("falta causa=invalidada:\n%s", log)
+			}
+			if strings.Contains(log, "sirve_obsoleta") {
+				t.Fatalf("sirvió una invalidada:\n%s", log)
+			}
+		})
+	}
+}
+
+// n clientes piden el mismo nombre vencido, origen callado, dentro del
+// límite. Uno baja; los demás esperan y reciben el mismo sirve_obsoleta.
+func TestColapsaStaleTodosSirvenObsoleta(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 200*time.Millisecond)
+			b.borde.azar = func(int) int { return 0 }
+			b.orig.poner("apunte.txt", []byte("hola"), 1)
+			pedir(t, b.url+"/apunte.txt", "c0")
+			b.avanzar(33 * time.Second)
+			entro, _ := frenarOrigen(t, b, "apunte.txt")
+
+			pedidos := pedidosMismoNombre(n, "c", "apunte.txt")
+			hecho := make(chan []respuestaCliente, 1)
+			go func() { hecho <- pedirJuntos(t, b.url, pedidos) }()
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la revalidación no llegó al origen")
+			}
+			limite := time.Now().Add(time.Second)
+			for cuantas(logDe(t, b), "espera_bajada") < n-1 {
+				if time.Now().After(limite) {
+					t.Fatalf("faltan espera_bajada:\n%s", logDe(t, b))
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			var got []respuestaCliente
+			select {
+			case got = <-hecho:
+			case <-time.After(2 * time.Second):
+				t.Fatal("los pedidos colapsados no terminaron")
+			}
+			comprobarTodosElMismo(t, got, protocolo.SirveObsoleta, "hola")
+			if b.orig.cuantos() != 2 {
+				t.Fatalf("el miss inicial y una revalidación: origen vio %d GET", b.orig.cuantos())
+			}
+			comprobarColapso(t, logDe(t, b), "apunte.txt", "expirada", pedidos, "sirve_obsoleta recurso=apunte.txt")
+		})
+	}
+}
+
+// Un 200 sin X-Version no es silencio: rechaza y no sirve la copia.
+func TestRespuestaInvalidaNoSirveObsoleta(t *testing.T) {
+	b := montar(t, time.Second)
+	b.borde.azar = func(int) int { return 0 }
+	b.orig.poner("apunte.txt", []byte("hola"), 1)
+	pedir(t, b.url+"/apunte.txt", "v1")
+	b.avanzar(33 * time.Second)
+	b.orig.mu.Lock()
+	b.orig.sinVersion = true
+	b.orig.mu.Unlock()
+	r, cuerpo := pedir(t, b.url+"/apunte.txt", "v2")
+	if r.StatusCode != http.StatusServiceUnavailable || r.Header.Get(protocolo.CabResultado) != protocolo.Rechaza || len(cuerpo) != 0 {
+		t.Fatalf("respuesta inválida: %d %s %q", r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	log := logDe(t, b)
+	if !strings.Contains(log, "pedido=v2 respuesta_invalida") || !strings.Contains(log, "pedido=v2 rechaza") {
+		t.Fatalf("falta respuesta_invalida:\n%s", log)
+	}
+	if strings.Contains(historialDe(log, "v2"), "sirve_obsoleta") || strings.Contains(historialDe(log, "v2"), "origen_no_responde") {
+		t.Fatalf("una respuesta ilegible no es silencio:\n%s", historialDe(log, "v2"))
+	}
+}
+
+// Callan primario y respaldo, y la copia cabe en el límite: sirve_obsoleta.
+func TestLosDosCalladosDentroDelLimiteSirveObsoleta(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			br.borde.azar = func(int) int { return 0 }
+			llenarNombres(t, br.banco, n, "r0")
+			br.avanzarReloj(33 * time.Second)
+			br.lOrig.Cerrar()
+			br.lResp.Cerrar()
+			pedidos := pedidosNporM(n, mPedidos, "r", func(i int) string { return nombreArchivo(i) })
+			got := pedirJuntos(t, br.url, pedidos)
+			quiere := map[string]respuestaCliente{}
+			for _, p := range pedidos {
+				quiere[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.SirveObsoleta, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, got, quiere)
+			log := logDe(t, br.banco)
+			if !strings.Contains(log, "destino=siguiente") || !strings.Contains(log, "destino=respaldo") {
+				t.Fatalf("faltan los dos fallos:\n%s", log)
+			}
+		})
+	}
+}
+
+// La intermedia calla y el borde tiene copia dentro del límite.
+// No salta al origen: sirve_obsoleta con su copia.
+func TestIntermediaCaidaDentroDelLimiteSirveObsoleta(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("n=%d", n), func(t *testing.T) {
+			j := montarJerarquia(t, n, 200*time.Millisecond, true)
+			j.orig.poner("apunte.txt", []byte("hola"), 1)
+			for _, b := range j.bordes {
+				b.azar = func(int) int { return 0 }
+			}
+			j.inter.azar = func(int) int { return 0 }
+			pedirCadaBorde(t, j.urls, "apunte.txt", "h")
+			j.avanzarReloj(33 * time.Second)
+			j.oyenteInter.Cerrar()
+			antes := j.orig.cuantos()
+			for i, url := range j.urls {
+				for m := 0; m < mPedidos; m++ {
+					pedido := fmt.Sprintf("k%d-%d", i+1, m+1)
+					r, cuerpo := pedir(t, url+"/apunte.txt", pedido)
+					if r.StatusCode != 200 || r.Header.Get(protocolo.CabResultado) != protocolo.SirveObsoleta || string(cuerpo) != "hola" {
+						t.Fatalf("borde-%d: %d %s %q", i+1, r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
+					}
+					log := j.log(t, fmt.Sprintf("borde-%d", i+1))
+					if !strings.Contains(log, "pedido="+pedido+" origen_no_responde") || !strings.Contains(log, "pedido="+pedido+" sirve_obsoleta") {
+						t.Fatalf("borde-%d no aplicó STALE_LIMIT:\n%s", i+1, log)
+					}
+				}
+			}
+			if j.orig.cuantos() != antes {
+				t.Fatalf("el origen vio %d GET; el borde no tenía que saltarse la intermedia", j.orig.cuantos())
+			}
+		})
+	}
+}
+
+// Origen callado. La intermedia sirve su copia vencida. El borde de
+// abajo la entrega y no la guarda como fresca: el pedido siguiente
+// vuelve a revalidar.
+func TestJerarquiaPasaObsoletaSinGuardar(t *testing.T) {
+	j := montarJerarquia(t, 1, 200*time.Millisecond, true)
+	// El borde espera más que la intermedia: si los dos plazos son 200 ms,
+	// el borde corta mientras la intermedia todavía espera al origen.
+	j.bordes[0].cfg.Timeout = 1
+	j.orig.poner("apunte.txt", []byte("hola"), 1)
+	j.bordes[0].azar = func(int) int { return 0 }
+	j.inter.azar = func(int) int { return 0 }
+	pedir(t, j.urls[0]+"/apunte.txt", "p1")
+	j.avanzarReloj(33 * time.Second)
+	callarOrigen(t, j.orig)
+	r, cuerpo := pedir(t, j.urls[0]+"/apunte.txt", "p2")
+	if r.StatusCode != 200 || r.Header.Get(protocolo.CabResultado) != protocolo.SirveObsoleta || string(cuerpo) != "hola" {
+		t.Fatalf("jerarquía: %d %s %q", r.StatusCode, r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	logB := j.log(t, "borde-1")
+	if strings.Contains(historialDe(logB, "p2"), "guarda") {
+		t.Fatalf("el borde no tenía que guardar lo obsoleto:\n%s", historialDe(logB, "p2"))
+	}
+	if !strings.Contains(historialDe(logB, "p2"), "sirve_obsoleta") {
+		t.Fatalf("el borde no pasó sirve_obsoleta:\n%s", historialDe(logB, "p2"))
+	}
+	logI := j.log(t, "intermedia")
+	if !strings.Contains(logI, "pedido=p2 sirve_obsoleta") {
+		t.Fatalf("la intermedia no sirvió su copia:\n%s", logI)
+	}
+	r, cuerpo = pedir(t, j.urls[0]+"/apunte.txt", "p3")
+	if r.Header.Get(protocolo.CabResultado) != protocolo.SirveObsoleta || string(cuerpo) != "hola" {
+		t.Fatalf("el siguiente no es hit: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+	}
+	if !strings.Contains(j.log(t, "borde-1"), "pedido=p3 miss recurso=apunte.txt causa=expirada") {
+		t.Fatalf("sin guardar, el siguiente sigue vencido:\n%s", j.log(t, "borde-1"))
+	}
+}
+
+// F2-R07. n clientes piden n archivos a la vez: cada uno es miss y el
+// origen ve n GET. Después cada cliente hace m hit de su archivo: el
+// origen no suma GET y nadie recibe el cuerpo de otro.
+func TestR07MissYHitVariosClientes(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, time.Second)
+			b.borde.capacidad = 4096
+			var primeros []respuestaCliente
+			quiere := map[string]respuestaCliente{}
+			nombres := make([]string, n)
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				nombres[i] = nombre
+				cuerpo := cuerpoArchivo(nombre)
+				b.orig.poner(nombre, []byte(cuerpo), 1)
+				pedido := fmt.Sprintf("m%d", i+1)
+				primeros = append(primeros, respuestaCliente{pedido: pedido, recurso: nombre})
+				quiere[pedido] = respuestaCliente{pedido: pedido, recurso: nombre, resultado: protocolo.Miss, cuerpo: cuerpo}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, b.url, primeros), quiere)
+			if b.orig.cuantos() != n {
+				t.Fatalf("los n miss tenían que ser n GET, el origen vio %d", b.orig.cuantos())
+			}
+			log := logDe(t, b)
+			comprobarHistoriales(t, log, primeros, nombres)
+			for _, p := range primeros {
+				h := historialDe(log, p.pedido)
+				if !strings.Contains(h, "miss recurso="+p.recurso+" causa=no_esta") ||
+					!strings.Contains(h, "guarda recurso="+p.recurso) {
+					t.Fatalf("%s no dejó miss y guarda:\n%s", p.pedido, h)
+				}
+			}
+
+			hits := pedidosNporM(n, mPedidos, "h", func(i int) string { return nombreArchivo(i) })
+			quiereHit := map[string]respuestaCliente{}
+			for _, p := range hits {
+				quiereHit[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.Hit, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, b.url, hits), quiereHit)
+			if b.orig.cuantos() != n {
+				t.Fatalf("los hit no tenían que volver al origen, vio %d GET", b.orig.cuantos())
+			}
+			log = logDe(t, b)
+			comprobarHistoriales(t, log, hits, nombres)
+			for _, p := range hits {
+				if !strings.Contains(historialDe(log, p.pedido), "hit recurso="+p.recurso) {
+					t.Fatalf("%s no dejó hit de %s:\n%s", p.pedido, p.recurso, historialDe(log, p.pedido))
+				}
+			}
+		})
+	}
+}
+
+// F2-R07. Tope de 2 bytes. a.txt y b.txt caben. Un hit de a.txt deja
+// b.txt como la menos usada. Entra c.txt: sale b.txt, con expulsion
+// antes de guarda. n clientes hacen m hit de a.txt y de c.txt. Pedir
+// b.txt otra vez es miss: ya no está.
+func TestR07ExpulsionVariosClientes(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, time.Second)
+			b.borde.capacidad = 2
+			b.orig.poner("a.txt", []byte("A"), 1)
+			b.orig.poner("b.txt", []byte("B"), 1)
+			b.orig.poner("c.txt", []byte("C"), 1)
+			pedir(t, b.url+"/a.txt", "e1")
+			pedir(t, b.url+"/b.txt", "e2")
+			r, cuerpo := pedir(t, b.url+"/a.txt", "e3")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Hit || string(cuerpo) != "A" {
+				t.Fatalf("hit de a.txt: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			r, cuerpo = pedir(t, b.url+"/c.txt", "e4")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "C" {
+				t.Fatalf("c.txt: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			log := logDe(t, b)
+			expulsion := "pedido=e4 expulsion recurso=b.txt version=1 politica=LRU entra=c.txt"
+			guarda := "pedido=e4 guarda recurso=c.txt"
+			if strings.Index(log, expulsion) < 0 || strings.Index(log, expulsion) > strings.Index(log, guarda) {
+				t.Fatalf("la expulsión de b.txt no quedó antes de guarda:\n%s", log)
+			}
+
+			hitsA := pedidosNporM(n, mPedidos, "ea", func(int) string { return "a.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, b.url, hitsA), protocolo.Hit, "A")
+			hitsC := pedidosNporM(n, mPedidos, "ec", func(int) string { return "c.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, b.url, hitsC), protocolo.Hit, "C")
+			if b.orig.cuantos() != 3 {
+				t.Fatalf("los hit de lo que quedó no tenían que bajar, origen vio %d", b.orig.cuantos())
+			}
+
+			r, cuerpo = pedir(t, b.url+"/b.txt", "e5")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "B" {
+				t.Fatalf("b.txt expulsada: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if !strings.Contains(logDe(t, b), "pedido=e5 miss recurso=b.txt causa=no_esta") {
+				t.Fatalf("b.txt tenía que faltar:\n%s", logDe(t, b))
+			}
+		})
+	}
+}
+
+// F2-R07. La misma copia recorre las dos ramas de STALE_LIMIT. A los
+// 33 s, origen callado, n clientes hacen m pedidos: sirve_obsoleta.
+// A los 91 s (edad 61) los mismos pedidos son rechaza. Al volver el
+// origen, cada archivo es miss causa=expirada: la copia no se borró.
+func TestR07StaleDentroYFuera(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 200*time.Millisecond)
+			b.borde.capacidad = 4096
+			b.borde.azar = func(int) int { return 0 }
+			llenarNombres(t, b, n, "s0")
+			b.avanzar(33 * time.Second)
+			callarOrigen(t, b.orig)
+
+			dentro := pedidosNporM(n, mPedidos, "sd", func(i int) string { return nombreArchivo(i) })
+			quiere := map[string]respuestaCliente{}
+			for _, p := range dentro {
+				quiere[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.SirveObsoleta, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, b.url, dentro), quiere)
+			log := logDe(t, b)
+			if !strings.Contains(log, "origen_no_responde") || !strings.Contains(log, "sirve_obsoleta") {
+				t.Fatalf("dentro del límite faltó STALE_LIMIT:\n%s", log)
+			}
+
+			b.avanzar(58 * time.Second)
+			fuera := pedidosNporM(n, mPedidos, "sf", func(i int) string { return nombreArchivo(i) })
+			comprobarTodosRechaza(t, pedirJuntos(t, b.url, fuera))
+			log = logDe(t, b)
+			if !strings.Contains(log, "causa=supera_limite") {
+				t.Fatalf("fuera del límite faltó supera_limite:\n%s", log)
+			}
+
+			despertarOrigen(b.orig)
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				pedido := fmt.Sprintf("sv%d", i+1)
+				r, cuerpo := pedir(t, b.url+"/"+nombre, pedido)
+				if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != cuerpoArchivo(nombre) {
+					t.Fatalf("al volver %s: %s %q", nombre, r.Header.Get(protocolo.CabResultado), cuerpo)
+				}
+				if !strings.Contains(logDe(t, b), "pedido="+pedido+" miss recurso="+nombre+" causa=expirada") {
+					t.Fatalf("%s tenía que seguir, vencida:\n%s", nombre, logDe(t, b))
+				}
+			}
+		})
+	}
+}
+
+// F2-R18. Primario cerrado y respaldo con n archivos. n clientes piden
+// a la vez: cada uno recibe el suyo y el log muestra el paso al
+// respaldo. Después cada cliente hace m hit: el respaldo no suma GET.
+func TestR18PrimarioCalladoVariosClientes(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			var primeros []respuestaCliente
+			quiere := map[string]respuestaCliente{}
+			nombres := make([]string, n)
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				nombres[i] = nombre
+				cuerpo := cuerpoArchivo(nombre)
+				br.resp.poner(nombre, []byte(cuerpo), 1)
+				pedido := fmt.Sprintf("p%d", i+1)
+				primeros = append(primeros, respuestaCliente{pedido: pedido, recurso: nombre})
+				quiere[pedido] = respuestaCliente{pedido: pedido, recurso: nombre, resultado: protocolo.Miss, cuerpo: cuerpo}
+			}
+			br.lOrig.Cerrar()
+
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, primeros), quiere)
+			if br.resp.cuantos() != n {
+				t.Fatalf("el respaldo vio %d GET, se esperaban %d", br.resp.cuantos(), n)
+			}
+			log := logDe(t, br.banco)
+			comprobarHistoriales(t, log, primeros, nombres)
+			if !strings.Contains(log, "destino=siguiente") ||
+				(!strings.Contains(log, "nodo_caido") && !strings.Contains(log, "timeout")) {
+				t.Fatalf("falta el fallo del primario:\n%s", log)
+			}
+			for _, p := range primeros {
+				h := historialDe(log, p.pedido)
+				if !strings.Contains(h, "destino=siguiente") && !strings.Contains(h, "primario_apartado") {
+					t.Fatalf("%s no dejó el paso al respaldo:\n%s", p.pedido, h)
+				}
+			}
+
+			hits := pedidosNporM(n, mPedidos, "ph", func(i int) string { return nombreArchivo(i) })
+			quiereHit := map[string]respuestaCliente{}
+			for _, p := range hits {
+				quiereHit[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.Hit, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, hits), quiereHit)
+			if br.resp.cuantos() != n {
+				t.Fatalf("los hit no tenían que volver al respaldo, vio %d GET", br.resp.cuantos())
+			}
+			comprobarHistoriales(t, logDe(t, br.banco), hits, nombres)
+		})
+	}
+}
+
+// F2-R18. Callan primario y respaldo. Sin copia, n clientes hacen m
+// pedidos: rechaza, y el log nombra los dos destinos. Con copia y TTL
+// vencido, la misma tanda es sirve_obsoleta. A los 91 s (edad 61) es
+// rechaza causa=supera_limite. Al volver el primario, miss causa=expirada.
+func TestR18LosDosCallados(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			br.lOrig.Cerrar()
+			br.lResp.Cerrar()
+			sinCopia := pedidosNporM(n, mPedidos, "sc", func(i int) string { return nombreArchivo(i) })
+			comprobarTodosRechaza(t, pedirJuntos(t, br.url, sinCopia))
+			log := logDe(t, br.banco)
+			if !strings.Contains(log, "destino=siguiente") || !strings.Contains(log, "destino=respaldo") {
+				t.Fatalf("faltan los dos fallos:\n%s", log)
+			}
+
+			br = montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			br.borde.azar = func(int) int { return 0 }
+			llenarNombres(t, br.banco, n, "r0")
+			br.avanzarReloj(33 * time.Second)
+			br.lOrig.Cerrar()
+			br.lResp.Cerrar()
+
+			dentro := pedidosNporM(n, mPedidos, "rd", func(i int) string { return nombreArchivo(i) })
+			quiere := map[string]respuestaCliente{}
+			for _, p := range dentro {
+				quiere[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.SirveObsoleta, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, dentro), quiere)
+			log = logDe(t, br.banco)
+			if !strings.Contains(log, "destino=siguiente") || !strings.Contains(log, "destino=respaldo") ||
+				!strings.Contains(log, "sirve_obsoleta") {
+				t.Fatalf("dentro del límite faltó el paso o STALE_LIMIT:\n%s", log)
+			}
+
+			br.avanzarReloj(58 * time.Second)
+			fuera := pedidosNporM(n, mPedidos, "rf", func(i int) string { return nombreArchivo(i) })
+			comprobarTodosRechaza(t, pedirJuntos(t, br.url, fuera))
+			if !strings.Contains(logDe(t, br.banco), "causa=supera_limite") {
+				t.Fatalf("fuera del límite faltó supera_limite:\n%s", logDe(t, br.banco))
+			}
+
+			lOrig, err := transporte.Escuchar(br.borde.cfg.OrigenCanal, 2*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { lOrig.Cerrar() })
+			go protocolo.Servir(lOrig, br.orig)
+			br.avanzarReloj(2 * time.Second)
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				pedido := fmt.Sprintf("rv%d", i+1)
+				r, cuerpo := pedir(t, br.url+"/"+nombre, pedido)
+				if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != cuerpoArchivo(nombre) {
+					t.Fatalf("al volver %s: %s %q", nombre, r.Header.Get(protocolo.CabResultado), cuerpo)
+				}
+				if !strings.Contains(logDe(t, br.banco), "pedido="+pedido+" miss recurso="+nombre+" causa=expirada") {
+					t.Fatalf("%s tenía que seguir, vencida:\n%s", nombre, logDe(t, br.banco))
+				}
+			}
+		})
+	}
+}
+
+// F2-R18. n copias vencidas, primario cerrado, respaldo que confirma la
+// misma versión. n clientes revalidan a la vez: 304, revalida renovo=si
+// y hit, sin guarda. Los n×4 hit siguientes no vuelven al respaldo.
+func TestR18RevalidaRespaldoVariosClientes(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			br.borde.azar = func(int) int { return 0 }
+			llenarNombres(t, br.banco, n, "e0")
+			br.avanzarReloj(33 * time.Second)
+			nombres := make([]string, n)
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				nombres[i] = nombre
+				br.resp.poner(nombre, []byte(cuerpoArchivo(nombre)), 1)
+			}
+			br.resp.misma(true)
+			br.lOrig.Cerrar()
+
+			var primeros []respuestaCliente
+			quiere := map[string]respuestaCliente{}
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				pedido := fmt.Sprintf("e%d", i+1)
+				primeros = append(primeros, respuestaCliente{pedido: pedido, recurso: nombre})
+				quiere[pedido] = respuestaCliente{
+					pedido: pedido, recurso: nombre, resultado: protocolo.Hit, cuerpo: cuerpoArchivo(nombre),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, primeros), quiere)
+			if br.resp.cuantos() != n {
+				t.Fatalf("el respaldo vio %d GET de revalidación, se esperaban %d", br.resp.cuantos(), n)
+			}
+			for i := 0; i < n; i++ {
+				if br.resp.versionLocal(i) != "1" {
+					t.Fatalf("el respaldo no vio X-Version-Local en el GET %d: %q", i, br.resp.versionLocal(i))
+				}
+			}
+			log := logDe(t, br.banco)
+			comprobarHistoriales(t, log, primeros, nombres)
+			for _, p := range primeros {
+				h := historialDe(log, p.pedido)
+				if !strings.Contains(h, "revalida") || !strings.Contains(h, "renovo=si") {
+					t.Fatalf("%s no dejó revalida renovo=si:\n%s", p.pedido, h)
+				}
+				if strings.Contains(h, "guarda recurso="+p.recurso) {
+					t.Fatalf("%s volvió a guardar tras el 304:\n%s", p.pedido, h)
+				}
+			}
+
+			hits := pedidosNporM(n, mPedidos, "eh", func(i int) string { return nombreArchivo(i) })
+			quiereHit := map[string]respuestaCliente{}
+			for _, p := range hits {
+				quiereHit[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.Hit, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, hits), quiereHit)
+			if br.resp.cuantos() != n {
+				t.Fatalf("los hit no tenían que volver al respaldo, vio %d GET", br.resp.cuantos())
+			}
+		})
+	}
+}
+
+// F2-R18. El primario acepta y no contesta. El primer pedido paga el
+// plazo y trae el archivo del respaldo. Dentro de la ventana, n clientes
+// piden n archivos a la vez y cada uno hace m pedidos: van al respaldo,
+// anotan primario_apartado y el primario sigue en un GET.
+func TestR18VentanaVariosClientes(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			br := montarConRespaldo(t, 200*time.Millisecond)
+			br.borde.capacidad = 4096
+			br.resp.poner("semilla.txt", []byte("SEMILLA"), 1)
+			callarOrigen(t, br.orig)
+
+			r, cuerpo := pedir(t, br.url+"/semilla.txt", "v0")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "SEMILLA" {
+				t.Fatalf("semilla: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			if !strings.Contains(logDe(t, br.banco), "pedido=v0 timeout destino=siguiente") {
+				t.Fatalf("falta el timeout del primario:\n%s", logDe(t, br.banco))
+			}
+			if br.orig.cuantos() != 1 {
+				t.Fatalf("el primario vio %d GET en el primero", br.orig.cuantos())
+			}
+
+			var primeros []respuestaCliente
+			quiere := map[string]respuestaCliente{}
+			nombres := make([]string, n)
+			for i := 0; i < n; i++ {
+				nombre := nombreArchivo(i)
+				nombres[i] = nombre
+				cuerpo := cuerpoArchivo(nombre)
+				br.resp.poner(nombre, []byte(cuerpo), 1)
+				pedido := fmt.Sprintf("v%d", i+1)
+				primeros = append(primeros, respuestaCliente{pedido: pedido, recurso: nombre})
+				quiere[pedido] = respuestaCliente{pedido: pedido, recurso: nombre, resultado: protocolo.Miss, cuerpo: cuerpo}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, primeros), quiere)
+			if br.orig.cuantos() != 1 {
+				t.Fatalf("dentro de la ventana el primario vio %d GET", br.orig.cuantos())
+			}
+			log := logDe(t, br.banco)
+			comprobarHistoriales(t, log, primeros, nombres)
+			for _, p := range primeros {
+				if !strings.Contains(historialDe(log, p.pedido), "primario_apartado") {
+					t.Fatalf("%s no anotó primario_apartado:\n%s", p.pedido, historialDe(log, p.pedido))
+				}
+			}
+
+			hits := pedidosNporM(n, mPedidos, "vh", func(i int) string { return nombreArchivo(i) })
+			quiereHit := map[string]respuestaCliente{}
+			for _, p := range hits {
+				quiereHit[p.pedido] = respuestaCliente{
+					recurso: p.recurso, resultado: protocolo.Hit, cuerpo: cuerpoArchivo(p.recurso),
+				}
+			}
+			comprobarCadaUnoElSuyo(t, pedirJuntos(t, br.url, hits), quiereHit)
+			if br.orig.cuantos() != 1 {
+				t.Fatalf("los hit no tenían que llamar al primario, vio %d GET", br.orig.cuantos())
+			}
+			if br.resp.cuantos() != n+1 {
+				t.Fatalf("el respaldo vio %d GET, se esperaban %d", br.resp.cuantos(), n+1)
+			}
+		})
 	}
 }

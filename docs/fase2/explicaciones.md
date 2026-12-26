@@ -1,6 +1,8 @@
 # Explicaciones de la fase 2
 
-Notas para poder decir, con palabras propias, qué es el `canal` de un nodo, qué significa que los dos canales sean HTTP, cómo un mensaje viaja por `Pedir` / `Servir` sobre `transporte`, qué hacen las pruebas de `fase2/protocolo`, y cómo el origen numera, entrega y publica un archivo. Las revisiones de F2-S02 y F2-S04 (Rubén, 20 dic) usan este texto. El 21 dic se agregaron las notas de Go que hacen falta para leer el borde: pánico, `defer`, slice, `nil`, mapa y struct. El mismo día se agregó cuándo entra el colapso de la bajada, y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El mismo día se agregó por qué la anotación del aviso no baja de versión. El 22 dic se agregó por qué las marcas de ausencia vencidas se purgan al guardar o al volcar. El mismo día se agregó qué es `copias`, qué es una marca sin bytes, por qué ocupa 0 y por qué LRU no la sacaba. El mismo día se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, cuál era el problema, y los códigos HTTP de esta fase. El mismo día se agregó cómo quedó la reconciliación: baja el archivo y compara el hash. El mismo día se agregó qué es `volcar`, por qué hay que llamarlo, por qué un `hit` sin volcar deja mal quién sale primero si después hay que expulsar, y qué significa que `Pedir` saque una marca de ausencia vencida de memoria sin volcar. El mismo día se agregó cómo quedó el punto (2): el `hit` y esa marca llaman a `volcar`.
+Notas para poder decir, con palabras propias, qué es el `canal` de un nodo, qué significa que los dos canales sean HTTP, cómo un mensaje viaja por `Pedir` / `Servir` sobre `transporte`, qué hacen las pruebas de `fase2/protocolo`, y cómo el origen numera, entrega y publica un archivo. Las revisiones de F2-S02 y F2-S04 (Rubén, 20 dic) usan este texto. El 21 dic se agregaron las notas de Go que hacen falta para leer el borde: pánico, `defer`, slice, `nil`, mapa y struct. El 22 dic se agregó la diferencia entre `:=` y `=`. El mismo día se agregó cuándo entra el colapso de la bajada, y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El mismo día se agregó por qué la anotación del aviso no baja de versión. El 22 dic se agregó por qué las marcas de ausencia vencidas se purgan al guardar o al volcar. El mismo día se agregó qué es `copias`, qué es una marca sin bytes, por qué ocupa 0 y por qué LRU no la sacaba. El mismo día se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, cuál era el problema, y los códigos HTTP de esta fase. El mismo día se agregó cómo quedó la reconciliación: baja el archivo y compara el hash. El mismo día se agregó qué es `volcar`, por qué hay que llamarlo, por qué un `hit` sin volcar deja mal quién sale primero si después hay que expulsar, y qué significa que `Pedir` saque una marca de ausencia vencida de memoria sin volcar. El mismo día se agregó cómo quedó el punto (2): el `hit` y esa marca llaman a `volcar`.
+
+El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El mismo día se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18.
 
 La fase 1 no se describe aquí. Sus notas están en `docs/explicaciones.md`. El mapa del código nativo es `docs/fase2/codigo.md`. Las decisiones son `docs/fase2/decisiones.md`.
 
@@ -287,7 +289,7 @@ El código HTTP es el número de la respuesta. Aparte viaja `X-Resultado` (`hit`
 
 | Código | Nombre | Dónde | Qué significa aquí |
 | --- | --- | --- | --- |
-| **200** | OK | Lector → borde; borde → `siguiente`; intermedia → borde | Hay archivo. Va el cuerpo y `X-Version`. En el lector, `X-Resultado` es `hit` o `miss`. |
+| **200** | OK | Lector → borde; borde → `siguiente`; intermedia → borde | Hay archivo. Va el cuerpo y `X-Version`. En el lector, `X-Resultado` es `hit`, `miss` o `sirve_obsoleta`. |
 | **304** | Not Modified | Solo entre cachés y origen, nunca al lector | La versión local coincide. Sin cuerpo. `X-Misma: si`. El que preguntó se queda con los bytes que ya tenía. |
 | **404** | Not Found | Origen, respaldo, borde, intermedia | Ese nombre no existe. `X-Resultado: file_doesnt_exist`. Sin cuerpo. |
 | **503** | Service Unavailable | Borde → lector; intermedia → borde | No se pudo entregar. `X-Resultado: rechaza`. `siguiente` calló, o la respuesta no se pudo leer. |
@@ -408,7 +410,95 @@ Al reiniciar, si hay que expulsar, sale la menos usada según los `hit` que hubo
 
 La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «El hit y la marca vencida que saca Pedir se vuelcan». Las pruebas son `TestVolumenHitConservaOrdenLRU` y `TestVolumenPedirSacaMarcaVencidaDelDisco`.
 
-## Go: pánico, `defer`, slice, `nil`, mapa y struct
+## Si el primario no contesta, el nodo pegado al origen pide al respaldo
+
+Hasta el 22 dic el borde, o la intermedia, tenía una sola dirección de arriba: `siguiente`. Si esa dirección callaba, el pedido era `rechaza`. El respaldo ya existía (F2-S22) y ya servía `GET` con el mismo contrato que el primario, pero nadie le pedía el archivo.
+
+**Quién puede leer `respaldo`.** Solo el nodo pegado al origen: aquel cuyo `siguiente` es el canal del primario. En la corrida plana, cada borde. Con jerarquía, la intermedia. Un borde detrás de la intermedia no lee `respaldo`, aunque la clave esté escrita: si la intermedia calla, no hay otra dirección. El código lo decide `puedeRespaldo`: hace falta `respaldo`, hace falta `origen_canal`, y `HaciaArriba()` tiene que ser ese canal.
+
+**Qué cuenta como «el primario contestó».** Un `200`, un `304` o un `404`. Las tres son respuestas. Un `404` quiere decir que el archivo no está: no se pregunta al respaldo, porque el respaldo podría ir atrasado y devolver una versión que el primario ya negó. Un `404` tampoco aparta al primario.
+
+**Qué cuenta como «no contestó».** `timeout` (el plazo venció) o `nodo_caido` (la conexión no abrió o se cortó). También un estado que no es `200`, `304` ni `404`. En esos casos el historial anota el fallo con `destino=siguiente` y el mismo pedido hace un `GET` al respaldo, un intento, otro destino. El transporte no reintenta el primario.
+
+**La ventana.** Si cada pedido de la ráfaga pagara otra vez los 2 s del plazo, cuatro clientes esperarían de más con el primario ya caído. Por eso, tras el primer silencio, el primario queda apartado `ventana_primario_segundos` (2 s). En esa ventana el pedido va directo al respaldo y se anota `primario_apartado`. No se vuelve a marcar el primario. El reloj de esa ventana es el del borde, el mismo que mueve el TTL: en las pruebas se adelanta a mano.
+
+**El plazo y la ventana son dos números.** Hoy los dos valen 2 s, y no hacen el mismo trabajo. El plazo (`timeout_segundos`) es cuánto espera un `GET` a que el otro nodo conteste: si en 2 s no llega respuesta, ese intento es `timeout`. La ventana (`ventana_primario_segundos`) es cuánto tiempo, después de ese silencio, el primario queda apartado. Mientras la ventana vive, los pedidos van al respaldo y no vuelven a esperar esos 2 s del primario. `apartarPrimario` suma `ParaVentanaPrimario()` a `ahora` y deja esa hora en `primarioHasta`.
+
+**Por qué hay una clave propia.** Si no existiera `ventana_primario_segundos`, el código tendría que sacar la duración de la ventana de algún otro número. Lo más simple sería usar el plazo: ventana = `timeout_segundos`. Entonces los dos números quedarían atados. La corrida grande de 1 GB (F2-J17) va a necesitar subir el plazo, porque 2 s no alcanzan para transferir ese cuerpo. Si la ventana fuera el mismo número que el plazo, al poner `timeout_segundos: 30` el primario quedaría apartado 30 s: durante esos 30 s nadie volvería a probar si el primario ya volvió. Al revés, si alguien quisiera una ventana más corta, tendría que bajar el plazo, y entonces un origen lento se trataría como caído. Por eso hay dos claves. En el JSON de hoy las dos valen 2, porque la pauta lo pide así. Mañana se puede subir el plazo y dejar la ventana en 2.
+
+**Por qué el vacío queda igual que el plazo.** En Go, si el JSON no trae una clave numérica, el campo queda en `0`. Un `config.json` de antes del 22 dic no tiene `ventana_primario_segundos`. Al cargarlo, `VentanaPrimario` sería `0`. Ese `0` no significa «usa el valor de siempre»: significa cero segundos. Si el borde apartara al primario 0 s, la ventana ya habría vencido en el mismo instante. El pedido siguiente volvería a llamar al primario y pagaría otra vez el plazo. La ráfaga de cuatro clientes esperaría 2 s en cada pedido, que es justo lo que la ventana evita. Por eso `Cargar` copia el plazo cuando la clave falta o viene en 0. Un JSON viejo, con `timeout_segundos: 2` y sin la clave nueva, arranca con ventana de 2 s. El JSON actual escribe las dos claves en 2, así que ese relleno no se usa en la corrida normal; sirve para no romper un archivo que todavía no tiene la clave. `ParaVentanaPrimario` hace el mismo relleno por si alguien arma la configuración a mano, sin pasar por `Cargar`.
+
+**La vuelta.** Pasados esos 2 s, el siguiente `GET` prueba el primario otra vez. Si contesta, se anota `primario_de_vuelta` y los que siguen vuelven a él. Esa prueba es la sonda: no hay un hilo que pregunte solo por preguntar. Si vuelve a callar, se aparta de nuevo.
+
+**Qué hace el borde con la respuesta del respaldo.** Lo mismo que con la del primario. `200` guarda y el lector ve `miss`. `304` con la misma versión renueva el TTL y el lector ve `hit`. `404` es `file_doesnt_exist`. Una copia invalidada no se revalida: el `GET` va sin `X-Version-Local`, también cuando sale hacia el respaldo.
+
+**Si callan los dos.** Entra `STALE_LIMIT` (F2-R06). Si hay copia no invalidada y la edad desde el vencimiento cabe en 60 s, el lector recibe `sirve_obsoleta`. Si no, `rechaza`.
+
+**`Reconciliar`.** El pase de arranque usa el mismo `pedirArriba`. Si el primario calla y hay respaldo, pregunta al respaldo. Si callan, deja lo cargado, como antes.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «El nodo pegado al origen pide al respaldo si el primario no contesta». El código está en `fase2/borde/borde.go` (`pedirArriba`).
+
+## Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida
+
+Hasta el 22 dic, si nadie de arriba contestaba, el pedido era `rechaza` aunque el borde tuviera la copia. El contrato ya decía otra cosa: si el origen no contesta y hay una copia no invalidada cuya edad cabe en `STALE_LIMIT`, se entrega esa copia (`docs/contrato.md`). La fase 1 lo hacía en `fase1/borde.py`, `_sin_origen`.
+
+**Cuándo entra.** Solo si hubo silencio de transporte: `timeout` o `nodo_caido`. El orden es el de F2-R06: primero `siguiente`; si este nodo está pegado al origen y el primario calló, el respaldo; solo si tampoco hay respuesta, `aplicarLimite`. Si lo que calla es la intermedia, el borde no tiene otra dirección: vale el mismo límite, con su copia local. Una respuesta que sí llegó, pero no se puede leer (304 sin `X-Misma=si`, 200 sin versión, otro estado), se anota `respuesta_invalida` y `rechaza`. Eso no es silencio: el origen está vivo, y servir la copia vencida mentiría.
+
+**La edad.** Se cuenta desde el vencimiento (`expira`), no desde que se guardó. Con TTL de 30 s y azar 0, a los 33 s la copia lleva 3 s obsoleta. El límite es 60 s, y es inclusivo: a los 60 s todavía se entrega; a los 61, no. El contrato lo dice en «Frescura». Contar desde que se guardó adelantaría el rechazo 30 s.
+
+**Las cuatro ramas.** `origen_no_responde` queda siempre, con la edad y el límite. Después:
+- sin copia, o marca de ausencia: `rechaza causa=no_esta` (`edad_segundos=sin_copia`);
+- invalidada: `rechaza causa=invalidada`, aunque la edad quepa;
+- edad ≤ 60 s: `sirve_obsoleta`, 200 con versión y cuerpo;
+- edad > 60 s: `rechaza causa=supera_limite`.
+
+La copia no se borra en ningún caso. Si el origen vuelve, el pedido siguiente revalida. Solo sale si LRU la elige.
+
+**El lector y el canal.** El lector recibe 200 y `X-Resultado: sirve_obsoleta`. En el canal de la intermedia pasa lo mismo: 200 con cuerpo. No es 304. Un 304 diría que esa versión está confirmada, y nadie la confirmó.
+
+**Jerarquía.** Si la intermedia sirve `sirve_obsoleta`, el borde de abajo la entrega (`pasarObsoleta`) y no llama a `guardar`. Guardarla renovaría el TTL de una copia que el origen no confirmó, y el pedido siguiente sería `hit`. Sin guardar, el siguiente sigue viendo la copia vencida y vuelve a preguntar.
+
+**Colapso.** Si varios piden el mismo nombre y la bajada termina en `sirve_obsoleta` o en `rechaza`, quien esperaba recibe esa misma entrega. Hay un solo `GET` hacia arriba.
+
+**El vacío queda en 60.** Si el JSON no trae `stale_limit_segundos`, el campo queda en 0. Un límite 0 rechazaría toda copia vencida, incluso la de edad 0. Por eso `Cargar` deja 60, igual que el contrato. `ParaStale` hace el mismo relleno si alguien arma la configuración a mano.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida». El código está en `fase2/borde/borde.go` (`aplicarLimite`).
+
+## Qué comprueban las pruebas de F2-R07
+
+F2-R07 no cambia el borde. Pide pruebas que corran solas de cuatro cosas: hit, miss, expulsión, y `STALE_LIMIT` dentro y fuera del límite.
+
+**Por qué no bastaban las pruebas viejas.** `TestMissLuegoHitNoVuelveAlOrigen` y `TestHitDejaAlMenosUsadoParaLaExpulsion` ya mostraban el contrato con un cliente y un pedido. Una corrida así puede pasar aunque, con varios clientes a la vez, un hit salga con el archivo de otro o el origen reciba un `GET` de más. Las de F2-R06 ya miraban dentro y fuera del límite por separado. F2-R07 pide además recorrer las dos ramas sobre la misma copia, como el escenario `obsoleto` de la fase 1.
+
+**Miss y hit.** `TestR07MissYHitVariosClientes` lanza n clientes (2, 3 y 4). Cada uno pide su archivo a la vez. Los n son `miss`, cada uno con su cuerpo, y el origen ve n `GET`. Después cada cliente hace 4 `hit` de su archivo. Esos `hit` no suman `GET`. El historial de cada `pedido_id` nombra solo su recurso.
+
+**Expulsión.** `TestR07ExpulsionVariosClientes` pone el tope en 2 bytes. Caben `a.txt` y `b.txt`. Un `hit` de `a.txt` la deja al final: la menos usada pasa a ser `b.txt`. Entra `c.txt` y el log dice `expulsion recurso=b.txt` antes de `guarda`. n clientes hacen 4 `hit` de `a.txt` y 4 de `c.txt`: siguen en el borde y no bajan otra vez. Pedir `b.txt` es `miss causa=no_esta`: ya no está.
+
+**Dentro y fuera del límite.** `TestR07StaleDentroYFuera` guarda n archivos, pone el azar en 0 y adelanta 33 s. El origen calla. n clientes hacen 4 pedidos: todos `sirve_obsoleta`. El reloj llega a 91 s: la edad es 61, ya pasó el límite de 60. Los mismos pedidos son `rechaza causa=supera_limite`. El origen vuelve y cada archivo es `miss causa=expirada`: la copia no se borró al pasar el límite.
+
+**Correrlas solas.** `go test ./fase2/borde -race -count=1 -run 'TestR07'` ejecuta solo estas tres. El origen de cada una es falso. El reloj se mueve a mano.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «Pruebas del borde: hit, miss, expulsión y STALE_LIMIT».
+
+## Qué comprueban las pruebas de F2-R18
+
+F2-R18 no cambia el borde. Pide pruebas que corran solas del respaldo: primario callado, los dos callados, revalidación con `304`, y la ventana de 2 s.
+
+**Por qué no bastaban las pruebas de F2-R17.** Esas pruebas ya mostraban el failover. `TestVentanaNoPagaPlazoDelPrimario`, `TestRevalidaContraRespaldoEsHit` y `TestLosDosCalladosEsRechaza` corrían con un cliente y un pedido. Una corrida así puede pasar aunque, con varios clientes a la vez, alguien reciba el archivo de otro o el primario vea un `GET` de más dentro de la ventana. F2-R06 ya cubría los dos callados con copia dentro del límite. F2-R18 junta las cuatro frases del tablero, con n=2, 3 y 4 y m=4, y recorre también fuera del límite sobre la misma copia.
+
+**Primario callado.** `TestR18PrimarioCalladoVariosClientes` cierra el primario. El respaldo tiene n archivos. n clientes piden a la vez: cada uno es `miss` con su cuerpo. El log muestra el fallo del primario (`destino=siguiente`) o, si otro pedido ya apartó al primario, `primario_apartado`. Después cada cliente hace 4 `hit`: el respaldo no suma `GET`.
+
+**Los dos callados.** `TestR18LosDosCallados` cierra primario y respaldo. Sin copia, n clientes hacen 4 pedidos: `rechaza`, y el log nombra los dos destinos. Con copia y TTL vencido, a los 33 s la misma tanda es `sirve_obsoleta`. A los 91 s la edad es 61: `rechaza causa=supera_limite`. Se reabre el primario y se adelanta 2 s para que venza la ventana: cada archivo es `miss causa=expirada`. La copia no se borró.
+
+**Revalidación.** `TestR18RevalidaRespaldoVariosClientes` guarda n copias, pone el azar en 0 y adelanta 33 s. El primario se cierra. El respaldo confirma la misma versión. n clientes revalidan a la vez: `hit`, `X-Version-Local`, `revalida renovo=si`, sin `guarda`. Los n×4 `hit` siguientes no vuelven al respaldo.
+
+**La ventana.** `TestR18VentanaVariosClientes` deja al primario aceptando sin contestar. El primer pedido de `semilla.txt` paga el plazo de 200 ms y trae el archivo del respaldo. Dentro de la ventana, n clientes piden n archivos: van al respaldo, anotan `primario_apartado`, y el primario sigue en un `GET`. Los n×4 `hit` no llaman al primario.
+
+**Correrlas solas.** `go test ./fase2/borde -race -count=1 -run 'TestR18'` ejecuta solo estas cuatro. El primario y el respaldo de cada una son falsos. El reloj se mueve a mano.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «Pruebas del respaldo en el borde».
+
+## Go: pánico, `defer`, slice, `nil`, mapa, struct, `:=` y `=`
 
 Estas notas son del lenguaje. El código del borde las usa. No cambian el hit, el miss ni el aviso.
 
@@ -563,3 +653,56 @@ Un slice `nil` tiene `len` 0. Se puede recorrer y se le puede hacer `append`. Un
 `Borde` es un struct. Dentro tiene mapas (`copias`, `enVuelo`, `avisos`) y un slice (`paquete`). Cada copia es otro struct. Los bytes de esa copia son un slice `[]byte`. Si un nombre no está en el mapa, el puntero que sale es `nil`, y el código pregunta `el == nil` antes de usarlo.
 
 Si se escribe en un mapa que sigue en `nil`, o se lee un campo de un puntero `nil`, Go entra en pánico: la función se aborta en esa línea.
+
+### `:=` y `=`
+
+En Go, `:=` declara una variable y le pone un valor. `=` asigna un valor a una variable que ya existe.
+
+**`:=` crea el nombre.** En las pruebas del borde:
+
+```go
+b := montar(t, time.Second)
+```
+
+`b` no existía. Go mira el tipo de lo que devuelve `montar` y crea `b` con ese tipo. A partir de esa línea, `b` se puede usar. En `TestR07MissYHitVariosClientes` aparecen juntos:
+
+```go
+b := montar(t, time.Second)
+b.borde.capacidad = 4096
+var primeros []respuestaCliente
+quiere := map[string]respuestaCliente{}
+nombres := make([]string, n)
+```
+
+`b := ...` declara `b`. `quiere := ...` declara `quiere`. `nombres := ...` declara `nombres`. `var primeros []respuestaCliente` también declara, con otra forma: el nombre nace con el valor cero, un slice vacío.
+
+`:=` solo vale dentro de una función. En el paquete, a nivel de archivo, se usa `var` o `const`:
+
+```go
+var nClientes = []int{2, 3, 4}
+
+const mPedidos = 4
+```
+
+**`=` cambia un valor que ya está declarado.** `b.borde.capacidad = 4096` escribe 4096 en un campo que ya existe. `nombres[i] = nombre` pone el nombre en la posición `i` de un slice que ya se creó con `make`. `primeros = append(primeros, ...)` guarda el slice que devuelve `append`: `primeros` se había declarado con `var`.
+
+**Cuándo Go acepta cada uno.** `=` exige que el nombre ya exista. `capacidad = 4096` sin haber declarado `capacidad` no compila. `:=` exige que al menos un nombre de la izquierda sea nuevo. Si todos ya existen, tampoco compila.
+
+Hay un caso mixto que sí vale:
+
+```go
+l, err := transporte.Escuchar("127.0.0.1:0", 2*time.Second)
+```
+
+Si `err` ya existía y `l` no, `:=` declara `l` y reasigna `err`. En Go eso aparece mucho: `valor, err := ...`.
+
+**El tipo.** Con `:=`, el tipo lo decide el valor de la derecha. `b := montar(...)` hace que `b` sea `*banco`. Con `=`, el tipo ya está fijado: `b = "hola"` no vale si `b` es `*banco`. `var x int = 3` declara y asigna a la vez, y el tipo lo escribes tú. `:=` es la forma corta cuando el tipo se deduce.
+
+| | `:=` | `=` |
+|---|---|---|
+| Qué hace | Declara y asigna | Asigna |
+| El nombre | Tiene que ser nuevo, o al menos uno nuevo si hay varios | Tiene que existir ya |
+| Dónde | Dentro de una función | En cualquier asignación válida |
+| Tipo | Lo infiere Go | Ya está declarado |
+
+En una prueba típica el orden es: primero `:=` o `var` para crear, después `=` para cambiar.
