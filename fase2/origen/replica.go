@@ -41,21 +41,33 @@ import (
 )
 
 // Roles del origen.
+//
+// Entra: no aplica. Sale: "primario" o "respaldo".
+// Si el otro nodo no contesta: no aplica.
 const (
 	RolPrimario = "primario"
 	RolRespaldo = "respaldo"
 )
 
 // NombreRespaldo es el nodo del historial del respaldo (logs/respaldo.log).
+//
+// Entra: no aplica. Sale: "respaldo".
+// Si el otro nodo no contesta: no aplica.
 const NombreRespaldo = "respaldo"
 
 // Rutas internas entre primario y respaldo.
+//
+// Entra: no aplica. Sale: el prefijo de POST /_replica y la ruta de GET /_bitacora.
+// Si el otro nodo no contesta: no aplica.
 const (
 	RutaReplica  = "/_replica/"
 	RutaBitacora = "/_bitacora"
 )
 
 // Cabeceras de la réplica.
+//
+// Entra: no aplica. Sale: el nombre de cada cabecera interna.
+// Si el otro nodo no contesta: no aplica; son solo nombres.
 const (
 	cabSeq     = "X-Seq"
 	cabHash    = "X-Hash"
@@ -71,6 +83,10 @@ type respuestaBitacora struct {
 
 // CanalHandler es el manejador del canal (transporte): el mismo GET, PUT y
 // DELETE que Handler, más las dos rutas internas de la réplica.
+//
+// Entra: nada. Sale: el Handler del canal.
+// Si el otro nodo no contesta: no aplica; este método solo elige la ruta.
+// El fallo de una llamada saliente lo anotan replicar y PonerseAlDia.
 func (o *Origen) CanalHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

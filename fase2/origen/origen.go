@@ -46,6 +46,9 @@ import (
 )
 
 // Nombre es el nodo del historial (logs/origen.log).
+//
+// Entra: no aplica. Sale: "origen".
+// Si el otro nodo no contesta: no aplica.
 const Nombre = "origen"
 
 // maxCuerpo es el mismo tope que protocolo.MaxCuerpo: un PUT de 1 GB
@@ -61,6 +64,11 @@ type estado struct {
 
 // Origen guarda la tabla de versiones en memoria y la escribe en
 // <contenido>/.estado.json en cada cambio (estado.go). Al arrancar la lee.
+//
+// Entra: no aplica; lo crea Abrir o Nuevo.
+// Sale: Handler, CanalHandler, Rol y PonerseAlDia.
+// Si el otro nodo no contesta: el aviso y la réplica anotan el fallo y
+// no reintentan.
 type Origen struct {
 	cfg      *config.Config
 	rol      string // primario o respaldo
@@ -73,8 +81,11 @@ type Origen struct {
 	otraVez  atomic.Bool // llegó otro hueco mientras corría
 }
 
-// Nuevo crea el primario. Entra: la configuración. Sale: el origen.
+// Nuevo crea el primario.
+//
+// Entra: la configuración. Sale: el origen.
 // Si el archivo de estado no se puede leer, lo anota y arranca vacío.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
 func Nuevo(cfg *config.Config) *Origen {
 	o, err := Abrir(cfg, RolPrimario)
 	if err != nil {
@@ -106,9 +117,16 @@ func Abrir(cfg *config.Config, rol string) (*Origen, error) {
 }
 
 // Rol devuelve primario o respaldo.
+//
+// Entra: nada. Sale: el rol de este proceso.
+// Si el otro nodo no contesta: no aplica.
 func (o *Origen) Rol() string { return o.rol }
 
 // Handler devuelve el manejador HTTP del origen.
+//
+// Entra: nada. Sale: el Handler de GET, PUT y DELETE.
+// Si el otro nodo no contesta: el aviso y la réplica anotan timeout o
+// nodo_caido; la publicación igual responde.
 func (o *Origen) Handler() http.Handler { return http.HandlerFunc(o.servir) }
 
 func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
@@ -208,6 +226,11 @@ func (o *Origen) leerRespaldo(recurso string) (int, []byte, bool) {
 	return e.version, datos, true
 }
 
+// get atiende GET /<recurso>.
+//
+// Entra: la petición, el pedido_id y el nombre. Sale: 200 con el archivo y
+// X-Version; 304 sin cuerpo si X-Version-Local coincide; 404 si no está.
+// Si el otro nodo no contesta: no aplica; esta función solo responde.
 func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso string) {
 	o.mu.Lock()
 	version, datos, existe := o.leer(recurso)
@@ -318,6 +341,10 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 
 // CabRespaldo dice, en la respuesta de PUT y DELETE, qué pasó con la línea
 // en el respaldo: aplicado, duplicado, hueco, sin_respuesta o sin_respaldo.
+//
+// Entra: no aplica. Sale: "X-Respaldo".
+// Si el otro nodo no contesta: no aplica; el valor sin_respuesta lo pone
+// replicar cuando el respaldo calla.
 const CabRespaldo = "X-Respaldo"
 
 // avisarYReplicar manda a la vez el aviso a los bordes (o a la intermedia)

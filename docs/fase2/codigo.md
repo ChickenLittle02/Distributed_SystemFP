@@ -14,7 +14,7 @@ Los comentarios de cada archivo siguen siendo obligatorios. Esta página no los 
 - Cada vez que se ejecuta código o una prueba, esta página anota el mismo día tres cosas: qué hace el código que se corrió, qué comprueba la prueba, y por qué el resultado favorable demuestra lo que la prueba pedía. Una línea `ok` sola no basta. La regla está en `schedule.md`, «Reglas que cierran el trabajo». El ejemplo es la sección `fase2/transporte` de esta página.
 - Al escribir una prueba de esta fase hay que tener en cuenta la cantidad de nodos. Una corrida con un solicitante y un pedido puede pasar aunque el código esté escrito para un solo nodo. Donde el mecanismo atiende a varios, la prueba lanza n solicitantes (2, 3 y 4) y cada uno hace m pedidos (4). La decisión está en `docs/fase2/decisiones.md`, entrada del 20 dic «Las pruebas corren con n solicitantes y m pedidos cada uno». Nota del 21 dic: el objetivo es la escala de la entrega: n clientes, N bordes, un origen primario, y cada nodo haciendo y recibiendo varios pedidos. La ampliación de origen, cliente e invalidación propuesta para el 22 dic está en «Pruebas abarcadoras de origen, cliente e invalidación».
 
-Las notas para decir con palabras propias el `canal`, los dos canales HTTP y `Pedir` / `Servir` están en `docs/fase2/explicaciones.md`. Ahí también están las notas de Go del 21 dic: pánico, `defer`, slice, `nil`, mapa y struct. El 22 dic se agregó la diferencia entre `:=` y `=`. El mismo archivo explica cuándo entra el colapso (solo si la copia no se puede servir: no está, invalidada o vencida) y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El 22 dic se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, y los códigos HTTP de esta fase. El mismo día se agregó qué es `volcar` y por qué el `hit` y la marca vencida tienen que llamarlo. El mismo día se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT`: la edad se cuenta desde el vencimiento, el límite es 60 s, y una copia invalidada no se sirve por ese camino. El mismo día se agregó qué cubre el juego de pruebas de F2-R07: hit, miss, expulsión, y las dos ramas de `STALE_LIMIT`. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué cubre el juego de pruebas de F2-R18: primario callado, los dos callados, revalidación contra el respaldo y la ventana de 2 s.
+Las notas para decir con palabras propias el `canal`, los dos canales HTTP y `Pedir` / `Servir` están en `docs/fase2/explicaciones.md`. Ahí también están las notas de Go del 21 dic: pánico, `defer`, slice, `nil`, mapa y struct. El 22 dic se agregó la diferencia entre `:=` y `=`. El mismo archivo explica cuándo entra el colapso (solo si la copia no se puede servir: no está, invalidada o vencida) y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El 22 dic se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, y los códigos HTTP de esta fase. El mismo día se agregó qué es `volcar` y por qué el `hit` y la marca vencida tienen que llamarlo. El mismo día se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT`: la edad se cuenta desde el vencimiento, el límite es 60 s, y una copia invalidada no se sirve por ese camino. El mismo día se agregó qué cubre el juego de pruebas de F2-R07: hit, miss, expulsión, y las dos ramas de `STALE_LIMIT`. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué cubre el juego de pruebas de F2-R18: primario callado, los dos callados, revalidación contra el respaldo y la ventana de 2 s. El 26 dic se completaron las filas de Rubén de la tabla nativa (F2-R08): la tabla vigente está en `docs/fase2/decisiones.md`, entrada «Filas de Rubén de la tabla nativa». El mismo día se redactó la sección 5 de `docs/fase2/diseno-nativo.md` (F2-R09): qué estado hay y quién es dueño. El mismo día se redactó la sección 6 (F2-R10): cuándo una lectura está completa, y por qué guardar en caché no es un acuse durable del origen. El mismo día se redactó la sección 7 (F2-R11): partición, `STALE_LIMIT`, y qué cambia cuando el origen vuelve. El mismo día se redactó la sección 8 (F2-R12): cómo se detecta un nodo que no responde (`timeout` o `nodo_caido`). El mismo día se recorrió F2-J06: cada archivo nativo tiene cabecera de responsabilidad y de lo que no hace; cada función o tipo público tiene la línea de qué entra, qué sale y qué hace si el otro nodo no contesta. El mismo día se escribió el arranque de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se corrió F2-J01: un proceso manda una línea a otro y los dos la anotan, con `cifrado=false` y la dirección de la configuración. El mismo día `TestVariosClientesAlaVezCadaUnoElSuyo`, `TestAvisoVersionMenorNoPisaAnotacion` y `TestColapsaMismoNombreAusente` frenan el origen hasta ver los n−1 `espera_bajada`, igual que `TestColapsaCopiaVencidaUnSoloGet`. El mismo día se corrió F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se corrió F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se corrió F2-J03: se congela el texto de invalidar y de revalidar, y la expulsión LRU se ve en el log. El mismo día se dejó escrito qué significa que una invalidación perdida quede en el historial: las tres huellas, y que el origen anota lo que volvió por el socket. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día `TestIntermediaColapsaPaqueteUnSoloGet` frena el origen hasta ver los n−1 `espera_bajada`. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados.
 
 ## Códigos HTTP de esta fase
 
@@ -47,7 +47,15 @@ fase2/
   origen/               origen: GET, revalidación, PUT, DELETE, invalidación (F2-S04, S06, S07, S21); estado en disco y bitácora (F2-S24); primario y respaldo con un solo escritor (F2-S22, S23)
   borde/                borde: copias, hit, miss, TTL, LRU por bytes, aviso, revalidación, varios clientes, colapso de la bajada, aviso en vuelo, marca de ausencia, azar del TTL, caché intermedia, volumen, failover al respaldo y STALE_LIMIT (F2-R03, F2-R04, F2-R05, F2-R06, F2-R16, F2-R17, F2-R19, F2-R20, F2-R21, F2-R22, F2-R23, F2-R24)
   cliente/              selector de fuente y cliente (F2-S08)
-  cmd/origen, cmd/borde, cmd/cliente   ejecutables
+  arranque/             levanta origen, N bordes y M clientes en procesos separados (F2-J12)
+  linea/                un proceso manda una línea a otro y los dos la anotan (F2-J01)
+  j02/                  miss, bajada y hit con origen, borde y cliente en procesos separados (F2-J02)
+  j10/                  publicar en el origen; el borde lee y rechaza PUT/DELETE (F2-J10)
+  j03/                  congela invalidar y revalidar; la expulsión LRU se ve en el log (F2-J03)
+  j04/                  borde apagado e invalidación perdida, con evidencia en logs/ (F2-J04)
+  j05/                  partición de borde-1 contra el origen; STALE_LIMIT dentro y fuera (F2-J05)
+  j13/                  las tres pautas: N bordes, M clientes, pedidos a la vez (F2-J13)
+  cmd/origen, cmd/borde, cmd/cliente, cmd/arranque, cmd/linea, cmd/j01, cmd/j02, cmd/j03, cmd/j04, cmd/j05, cmd/j10, cmd/j13   ejecutables
   config.json           configuración de ejemplo (3 bordes, 4 clientes)
   config.docker.json    mismas piezas, IP de la red Docker 172.28.0.0/16 y volumen escrito (F2-R15)
 Dockerfile              una imagen, un proceso por contenedor: origen o borde (F2-R15)
@@ -123,7 +131,7 @@ ok      github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro        1.
 
 Qué hace el código que se corrió: `Registrar` arma la línea y, bajo el cerrojo, la agrega al archivo del nodo. Qué comprueban las pruebas: el formato y el archivo, y que 50 escrituras juntas dejen 50 líneas enteras. Por qué el `ok` lo demuestra: si faltara un campo fijo, si el archivo no tuviera la línea, o si dos goroutines mezclaran caracteres, alguna exigencia fallaría y `go test` no imprimiría `ok`. `-race` no vio un acceso al estado del paquete sin el cerrojo. Esta corrida no mira la consola: las pruebas la apagan.
 
-Revisado por Rubén el 20 dic. F2-S01 sigue en `[~]`: faltan los comentarios de `Dato`, `D`, `Configurar` y `Consola`, y el fallo de escritura del `.log` se ignora. Las observaciones están en la entrada de decisiones citada arriba. Al 21 dic esos cuatro ya tienen comentario, pero no la línea del tablero: `Dato` y `D` solo dicen qué son; `Configurar` dice qué entra y qué sale, y no qué hace si el otro nodo no contesta; `Consola` no dice qué entra ni qué sale. El fallo de abrir o escribir el `.log` se sigue ignorando.
+Revisado por Rubén el 20 dic. F2-S01 sigue en `[~]`: faltan los comentarios de `Dato`, `D`, `Configurar` y `Consola`, y el fallo de escritura del `.log` se ignora. Las observaciones están en la entrada de decisiones citada arriba. Al 21 dic esos cuatro ya tienen comentario, pero no la línea del tablero: `Dato` y `D` solo dicen qué son; `Configurar` dice qué entra y qué sale, y no qué hace si el otro nodo no contesta; `Consola` no dice qué entra ni qué sale. El fallo de abrir o escribir el `.log` se sigue ignorando. El 26 dic, en F2-J06, `Dato`, `D`, `Configurar` y `Consola` quedaron con la línea del tablero. El fallo de escritura del `.log` se sigue ignorando: eso no lo cierra F2-J06.
 
 ## fase2/protocolo
 
@@ -167,11 +175,12 @@ ok      github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo        2
 
 Qué hace el código que se corrió: `Pedir` serializa HTTP, lo manda por `transporte` y lee la respuesta; `Servir` entrega ese mensaje al manejador. Qué comprueban las pruebas: ida y vuelta con cuerpo y cabeceras, `304` sin cuerpo, `nodo_caido` si el oyente ya cerró, 17 MiB binarios, y que `LeerCuerpo` no recorta. Por qué el `ok` lo demuestra: si el mensaje se cortara, si el `304` trajera cuerpo, si un oyente cerrado no diera `nodo_caido`, si 17 MiB no llegaran o si un cuerpo grande se recortara, alguna exigencia fallaría y `go test` no imprimiría `ok`. El `GET` del lector, el `405` del borde y el `200`/`202` del `canal` se comprueban en `fase2/borde`.
 
-Revisado por Rubén el 20 dic. El `canal` del borde queda confirmado: `direccion` para el lector, `canal` para el aviso, `200` aplicó, `202` no aplicó. F2-S02 sigue en `[~]`: faltan comentarios públicos en `protocolo.go`, y `TestNodoCaidoNoReintenta` no mide el tiempo. Las observaciones están en la entrada de decisiones citada arriba. Al 21 dic `Pedir`, `LeerCuerpo` y `Servir` siguen con la línea del tablero. `Respuesta`, `NuevoPedidoID` y `grabadora` tienen comentario, pero no esa línea. Las constantes de cabecera y resultado siguen agrupadas, sin comentario propio. `TestNodoCaidoNoReintenta` sigue sin medir el tiempo.
+Revisado por Rubén el 20 dic. El `canal` del borde queda confirmado: `direccion` para el lector, `canal` para el aviso, `200` aplicó, `202` no aplicó. F2-S02 sigue en `[~]`: faltan comentarios públicos en `protocolo.go`, y `TestNodoCaidoNoReintenta` no mide el tiempo. Las observaciones están en la entrada de decisiones citada arriba. Al 21 dic `Pedir`, `LeerCuerpo` y `Servir` siguen con la línea del tablero. `Respuesta`, `NuevoPedidoID` y `grabadora` tienen comentario, pero no esa línea. Las constantes de cabecera y resultado siguen agrupadas, sin comentario propio. `TestNodoCaidoNoReintenta` sigue sin medir el tiempo. El 26 dic, en F2-J06, `Respuesta`, `NuevoPedidoID`, `grabadora` y los grupos de cabeceras y resultados quedaron con la línea del tablero. `TestNodoCaidoNoReintenta` sigue sin medir el tiempo: eso no lo cierra F2-J06.
 
 ## fase2/config
 
 - Qué es: lectura de `fase2/config.json` (F2-J01, F2-J12, F2-R06, F2-R17, F2-R23, F2-R24). La corrida en contenedores usa `fase2/config.docker.json`, con las mismas claves e IP de la red Docker (F2-R15).
+- Dónde: `fase2/config/config.go`. Se prueba con `go test ./fase2/config`. El JSON de ejemplo es `fase2/config.json`; el de Docker es `fase2/config.docker.json`.
 - Qué hace: direcciones del origen (`origen_http` para publicar, `origen_canal` para el canal), `siguiente` (a quién pide el borde; vacía usa `origen_canal`), `respaldo` (canal del respaldo: F2-R17 lo lee y el primario le entrega cada línea, F2-S23), `respaldo_http` y `respaldo_contenido` (puerto `net/http` y carpeta del proceso respaldo; `ParaRespaldo` copia la configuración con esa carpeta), `jerarquia` e `intermedia` (`nombre`, `canal`, `siguiente`), lista de bordes con `direccion` (lector) y `canal` (avisos), `clientes`, TTL, `STALE_LIMIT` (`stale_limit_segundos`; vacía queda en 60), `ttl_ausencia_segundos` (marca de un 404; vacía queda en 10), `capacidad` (bytes por caché; vacía queda en 160), `expulsion` (solo `LRU`; `FIFO` se rechaza), plazo, `ventana_primario_segundos` (vacía queda igual que el plazo; F2-R17), `volumen` (carpeta del mapa; vacía arranca vacío). `HaciaArriba` es la dirección del `GET`. `SiguienteDelBorde` es la intermedia si `jerarquia`, si no `HaciaArriba`. `SiguienteDeIntermedia` es `intermedia.siguiente` o `origen_canal`. `DestinosAviso` es la intermedia sola si `jerarquia`; si no, la lista de bordes. `ParaBorde` y `ParaIntermedia` copian la configuración con `siguiente` ya resuelta. `DireccionEscucha` deja la IP de la configuración, o pone `P20_ESCUCHA` y conserva el puerto si esa variable es una IP literal. `P20_TTL`, `P20_STALE_LIMIT` y `P20_CAPACIDAD` los cambian en una corrida. Rechaza `cifrado=true`. `jerarquia` sin nombre y canal de la intermedia no arranca. `ParaTTLAusencia` devuelve ese plazo. `ParaVentanaPrimario` devuelve la ventana; vacía, el plazo. `ParaStale` devuelve el límite; vacía o ≤0, 60 s.
 - Por qué: arranque estático; N y M salen de aquí, no del código. Cada caché tiene una sola dirección de arriba (`docs/fase2/decisiones.md`, «Caché intermedia: una `siguiente` por nodo» y «Cada caché pide a `siguiente` y la intermedia no atiende clientes»). En Docker el socket se abre en `0.0.0.0` y las llamadas siguen usando la IP literal (`docs/fase2/decisiones.md`, entrada del 20 dic «Una imagen, un `docker run` por nodo, y el cuerpo viaja como bytes»). El plazo y la ventana son dos claves: el plazo mide la espera de un `GET`; la ventana mide cuánto queda apartado el primario. Si la ventana saliera del plazo, subir uno movería el otro. Si la clave falta, `Cargar` copia el plazo: un JSON viejo no arranca con ventana 0. El detalle, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si el primario no contesta, el nodo pegado al origen pide al respaldo».
 - Qué comprueban las pruebas de esta pieza, además de las de capacidad: `TestCapacidadYPoliticaPorDefecto` carga un JSON sin `capacidad` y obtiene 160 y `LRU`, y sin `volumen` deja la carpeta vacía. `TestP20Capacidad` con `P20_CAPACIDAD=4` obtiene 4. `TestSiguienteYJerarquia` carga el JSON plano y obtiene `siguiente` = `origen_canal` y el aviso a `borde-1`; con `jerarquia`, el borde pide a `127.0.0.1:8104`, la intermedia al origen, y el aviso va a `intermedia`. `TestJerarquiaSinIntermediaNoArranca` rechaza `jerarquia` sin canal. `TestDireccionEscucha` sin variable deja `172.28.0.10:8000`; con `P20_ESCUCHA=0.0.0.0` obtiene `0.0.0.0:8000`; con `P20_ESCUCHA=origen` deja la IP, porque un nombre no es escucha. `TestCapacidadYPoliticaPorDefecto` también exige que, sin `ventana_primario_segundos`, la ventana quede igual que el plazo (`timeout_segundos` 1 en ese JSON), y que sin `stale_limit_segundos` el límite quede en 60. Si esas igualdades no se cumplen, `go test ./fase2/config` no imprime `ok`.
@@ -180,7 +189,7 @@ Revisado por Rubén el 20 dic. El `canal` del borde queda confirmado: `direccion
 
 - Qué es: el origen nativo (F2-S04, S06, S07, S21, S22, S23, S24). Un `http.Handler`.
 - Dónde: `fase2/origen/origen.go`, `fase2/origen/estado.go` y `fase2/origen/replica.go`; ejecutable en `fase2/cmd/origen`. Se prueba con `go test ./fase2/origen`. Arranque: `go run ./fase2/cmd/origen -config fase2/config.json` (primario) o el mismo comando con `-rol respaldo`.
-- Qué hace: `GET /<recurso>` entrega el archivo con `X-Version`; con `X-Version-Local` igual responde `304` sin cuerpo (revalidación); `404` con `X-Resultado=file_doesnt_exist` si no existe. `PUT` crea o reemplaza y sube la versión (siempre, aunque el contenido sea igual); `DELETE` borra y la sube. El `PUT` lee el cuerpo con `protocolo.LeerCuerpo`: un archivo de 1 GB o más entra entero; si pasa de 2 GiB responde 413 y no escribe un archivo recortado. El cuerpo no se mira para ver si es texto. Después de ambos avisa en paralelo con `POST /_invalidar/<recurso>` a `DestinosAviso`: la lista de bordes en la corrida plana, o solo la intermedia si `jerarquia`. Anota `invalidar … bordes=<aplicaron> perdido=<202> sin_respuesta=<sin contestar>`. La versión empieza en 1 y sube si el hash cambia en disco por fuera. El mismo `Handler` atiende `origen_http` (publicar, `net/http`) y `origen_canal` (bordes, `protocolo.Servir`).
+- Qué hace: `GET /<recurso>` entrega el archivo con `X-Version`; con `X-Version-Local` igual responde `304` sin cuerpo (revalidación); `404` con `X-Resultado=file_doesnt_exist` si no existe. `PUT` crea o reemplaza y sube la versión (siempre, aunque el contenido sea igual); `DELETE` borra y la sube. El `PUT` lee el cuerpo con `protocolo.LeerCuerpo`: un archivo de 1 GB o más entra entero; si pasa de 2 GiB responde 413 y no escribe un archivo recortado. El cuerpo no se mira para ver si es texto. Después de ambos avisa en paralelo con `POST /_invalidar/<recurso>` a `DestinosAviso`: la lista de bordes en la corrida plana, o solo la intermedia si `jerarquia`. Anota `invalidar … bordes=<aplicaron> perdido=<202> sin_respuesta=<sin contestar>`. El origen no ve la caché del borde: anota lo que volvió por el socket. Un mensaje que de verdad no llega deja `sin_respuesta=` y `timeout` o `nodo_caido`; `invalidacion_perdida` la escribe el borde solo con `PerderAvisos`. El detalle está en `docs/fase2/explicaciones.md`, «Invalidación perdida: qué queda en el historial». La versión empieza en 1 y sube si el hash cambia en disco por fuera. El mismo `Handler` atiende `origen_http` (publicar, `net/http`) y `origen_canal` (bordes, `protocolo.Servir`).
 - Por qué: el origen es dueño de la versión de referencia (`docs/decisiones.md`, revisión de «Hash del contenido»). Publicar no pasa por la caché. Las decisiones de esta fase están en `docs/fase2/decisiones.md`, entradas «Origen: versión, `PUT` y aviso», «Pedidos simultáneos en el origen (propuesta para F2-J11)» y «HTTP sobre `enviar/recibir`; el origen tiene dos oyentes».
 - Para qué se usa: el borde baja y revalida con `GET` al canal. Quien publica usa `PUT`/`DELETE` en el puerto HTTP. El lector no habla con el origen.
 - Concurrencia: un cerrojo protege la tabla de versiones y la lectura de disco; no se sostiene mientras se envía el archivo ni mientras se avisa (propuesta de F2-J11).
@@ -272,7 +281,7 @@ Revisado por Rubén el 21 dic (F2-S23). Tras cada cambio el primario entrega la 
 ## fase2/borde
 
 - Qué es: el borde nativo (F2-R03, F2-R04, F2-R05, F2-R06, F2-R16, F2-R17, F2-R19, F2-R20, F2-R21, F2-R22, F2-R23, F2-R24). Un `http.Handler` para el lector y otro para el canal. La intermedia usa el mismo paquete: `Canal` atiende el `GET` de los bordes y el aviso, y no abre dirección de lector. La función de caché no ve el HTTP.
-- Dónde: `fase2/borde/borde.go` y `fase2/borde/volumen.go`. El ejecutable es `fase2/cmd/borde` (`-nombre borde-1` elige la fila de `fase2/config.json`: el lector en `direccion`, los avisos en `canal`; `-nombre intermedia` escucha el canal de la intermedia y reenvía el aviso al paquete). Se prueba con `go test ./fase2/borde`.
+- Dónde: `fase2/borde/borde.go` y `fase2/borde/volumen.go`. El ejecutable es `fase2/cmd/borde` (`-nombre borde-1` elige la fila de `fase2/config.json`: el lector en `direccion`, los avisos en `canal`; `-nombre intermedia` escucha el canal de la intermedia y reenvía el aviso al paquete; `-perder-avisos` deja el aviso sin aplicar, F2-J04). Se prueba con `go test ./fase2/borde`.
 - Qué hace: `Pedir(pedido, recurso)` mira el mapa. Si la copia está fresca (no venció su vencimiento, TTL más el azar, y no está marcada), la pasa al final del orden, llama a `volcar`, anota `hit estado=fresca` y devuelve esos bytes; no llama al origen. Si no hay copia, anota `miss causa=no_esta` y baja el archivo entero, sin `X-Version-Local`. Si está marcada, anota `miss causa=invalidada estado=invalidada` y también baja el archivo entero, sin `X-Version-Local`. Si venció el TTL y no está marcada, anota `miss causa=expirada estado=obsoleta` y revalida: el `GET` lleva `X-Version-Local` con la versión guardada, un intento, por `protocolo.Pedir`. `304` con `X-Misma=si` y sin cuerpo vuelve a contar el TTL, con el mismo azar que al guardar, desde ahora, pasa la copia al final del orden, anota `revalida … renovo=si expira=…` y luego `hit estado=fresca`; no hay otra línea `guarda`. Con TTL de 30 s ese vencimiento cae entre 30 y 33 s. Con TTL de 3 s no se suma azar. Si al volver el `304` la copia ya no está, está marcada o tiene otra versión, anota `revalida … renovo=no causa=revalida_sin_copia`, baja el archivo entero sin `X-Version-Local` y el lector ve `miss`. `200` anota `revalida … renovo=no` y, si el número cambió, `bajo_otra=si`, guarda y el lector ve `miss`. Si el origen dice que no existe, el resultado es `file_doesnt_exist` y, si había copia, anota `borra`. Deja una marca de ausencia sin bytes, `guarda_ausencia`, con `ttl_ausencia_segundos` (10). Mientras esa marca vive, el pedido es `hit estado=ausente` con `file_doesnt_exist`, llama a `volcar` y no llama al origen. Vencida, se saca, se llama a `volcar` y el pedido vuelve a ser `miss causa=no_esta`. Al guardar, y al volcar el volumen, también se sacan las marcas de ausencia cuyo vencimiento ya pasó, aunque nadie haya vuelto a pedir ese nombre. El `GET` sale a `HaciaArriba()` (`siguiente`). Si este nodo está pegado al origen (`siguiente` es `origen_canal` y `respaldo` está escrita) y el primario no contesta, `pedirArriba` anota el fallo con `destino=siguiente`, aparta al primario `ventana_primario_segundos` y hace un `GET` al respaldo, un intento. Un `200`, un `304` o un `404` del primario son contestación: no se llama al respaldo. Mientras la ventana vive, se anota `primario_apartado` y se pide al respaldo sin pagar el plazo. Pasada la ventana, el siguiente `GET` prueba el primario; si contesta, se anota `primario_de_vuelta`. Si el respaldo contesta, se guarda, se revalida o se responde `file_doesnt_exist`, igual que con el primario. Un borde detrás de la intermedia no lee `respaldo`. Si no hay respaldo y `siguiente` no contesta, o si callan los dos, anota `timeout` o `nodo_caido` y aplica `STALE_LIMIT` (`aplicarLimite`): `origen_no_responde` y, si hay copia no invalidada cuya edad desde el vencimiento cabe en 60 s, `sirve_obsoleta`. Sin copia, invalidada o edad mayor que el límite: `rechaza`. La copia no se borra. El lector recibe 200 con versión y cuerpo. En el canal de la intermedia, `sirve_obsoleta` también sale 200 con cuerpo: no es 304, porque esa copia no está confirmada. Si `siguiente` contestó 200 con `X-Resultado=sirve_obsoleta`, el de abajo la entrega (`pasarObsoleta`) y no la guarda ni renueva el TTL. Un 304 sin `X-Misma=si`, un 200 sin versión u otro estado se anotan `respuesta_invalida` y `rechaza`: no son silencio, así que no entra `STALE_LIMIT`. `Avisos` atiende `POST /_invalidar/<recurso>` en el canal: si aplica, anota la versión aunque no haya copia, y solo si esa versión es mayor que la ya anotada (un aviso de versión menor, o sin `X-Version`, no baja el número; igual marca la copia), borra la marca de ausencia si la había, marca la copia con cuerpo y no la borra, responde 200 y anota `invalidacion_recibida` con `habia_copia=si|no`; un aviso con `file_doesnt_exist` también marca y no borra, y el `GET` siguiente es quien borra si el origen responde 404. `PerderAvisos(true)` no marca, no anota la versión, responde 202 y anota `invalidacion_perdida`; no reintenta, y si la copia sigue fresca el pedido siguiente es `hit`. En la intermedia, tras aplicar, `reenviarAviso` manda el mismo `POST` a cada borde del paquete, un intento, y anota `invalidar`. En el canal, un `GET` con `X-Version-Local` igual a la versión resuelta responde `304` sin cuerpo; el lector, en su dirección, sigue recibiendo el cuerpo. Si `guardar` ve que el aviso anotó una versión mayor que la bajada, el cliente recibe esos bytes, se anota `no_guarda causa=aviso_en_vuelo` y no queda `hit`. Si ya hay una copia de versión mayor, tampoco se reemplaza: se anota `no_guarda causa=version_menor`. Si un `PUT` avisó mientras bajaba un 404, no se deja la marca. La capacidad cuenta bytes del cuerpo. `ocupados` suma esos bytes; la marca de ausencia ocupa 0. Si el cuerpo es mayor que el tope, el cliente recibe los bytes, se anota `no_guarda causa=no_cabe bytes=… capacidad=…` y no se expulsa nada; si era un reemplazo, la copia vieja tampoco se queda (`borra … causa=no_cabe`). Si cabe, se resta lo que ocupaba el mismo nombre y se expulsan las menos usadas hasta que `ocupados()+len(datos) <= capacidad`. Cada `expulsion` lleva `bytes` de la que sale y `entra_bytes` de la que entra, antes de `guarda`. Reemplazar un nombre que ya está no trata ese nombre como una entrada nueva; si el cuerpo nuevo crece y no cabe con las demás, sí puede expulsar a otra. `MarcarInvalidada` pone la marca y no llama a nadie. El `GET` del lector escribe `X-Resultado`, `X-Version` y `X-Pedido-Id`. `PUT` y `DELETE` responden 405. Varios lectores pueden pedir a la vez: cada uno recibe el archivo de su `GET` y el historial anota ese pedido con su `pedido_id`. Si varios piden el mismo nombre mientras esa bajada no ha vuelto, `enVuelo` los junta: el primero baja, los demás anotan `espera_bajada junto=<pedido>` y reciben la misma entrega. Hay una sola línea `pide_origen`. El colapso entra solo si la copia no se puede servir: no está, está invalidada o venció el TTL. En esos casos hay que bajar o revalidar, y juntarlos evita que cada pedido mande su propio `GET`. Una copia fresca es `hit` y no entra en `enVuelo`. Un pedido que llega después de que la revalidación ya renovó el TTL también es `hit`. Archivos distintos no se juntan. Al aplicar un aviso, esa entrada sale de `enVuelo`: quien ya esperaba recibe esa entrega, y un pedido posterior abre otra bajada. Un aviso perdido no saca la entrada. Quien disparó la bajada solo la borra del mapa si sigue siendo la suya. Si el líder sale sin cerrar la bajada, un `defer` la cierra con `rechaza` y saca la entrada. El cerrojo se suelta con `defer`: un pánico no deja el nodo colgado. Si `volumen` está escrita, `Nuevo` carga `mapa.json` a memoria y `Reconciliar` hace un `GET` a `siguiente` por cada nombre, un intento, sin `X-Version-Local`. `siguiente` manda el archivo. Misma versión y mismo hash: la copia se queda; si el vencimiento ya pasó, el primer pedido revalida. Versión mayor, otro hash o un borrado: se tira y no sale como `hit`. Un `304` en ese pase no confirma la copia. Si `siguiente` calla, se deja lo cargado y el pase termina. Si este nodo está pegado al origen y el primario calla, ese pase pregunta al respaldo. En cada `guarda`, cada expulsión, cada aviso aplicado, cada `noExiste`, cada `304` que renueva, cada `hit` y cada marca de ausencia vencida que `Pedir` saca, el mapa se escribe otra vez. Sin volumen, el nodo arranca vacío.
 - Por qué: el lector abre una URL y la caché no tiene que conocer el mensaje. El aviso no entra por esa dirección: el origen lo manda al `canal`. La fase 1 ya marcaba sin borrar, ya tenía el caso en que el aviso no se aplica y ya trataba la misma versión como `hit` (`docs/decisiones.md`, «El aviso recibido marca la copia, no la borra», «Cómo se simula una invalidación que un borde no aplica» y «Misma versión en la revalidación es hit»; el código está en `fase1/borde.py`). Las decisiones de esta fase están en `docs/fase2/decisiones.md`, entradas «Borde: hit, miss, TTL y cerrojo de la lista», «Expulsión LRU, capacidad 2, y los tres estados de la copia», «El borde aplica el aviso y revalida la copia obsoleta», «Si el 304 llega y la copia ya no sirve, se baja el archivo entero», «Varios clientes a la vez en el mismo borde, cada uno con su archivo», «Colapsar la bajada del mismo nombre», «El mapa enVuelo junta la bajada del mismo nombre», «Al aplicar el aviso, el pedido siguiente no se une a la bajada anterior», «Un pánico con el cerrojo tomado no deja el nodo colgado», «La prueba de la copia vencida espera a quien se une a la revalidación», «Aviso en vuelo y marca de ausencia de 10 segundos», «El aviso anota la versión y el 404 deja marca de 10 s», «Un aviso de versión menor no baja la anotación», «Las marcas de ausencia vencidas se purgan al guardar o al volcar», «El vencimiento suma como mucho la décima parte del TTL», «El vencimiento suma el azar al guardar y al renovar», «Caché intermedia: una `siguiente` por nodo», «Cada caché pide a `siguiente` y la intermedia no atiende clientes», «La capacidad es 160 bytes, y en Docker se transfiere 1 GB o más», «La capacidad cuenta bytes y un cuerpo mayor que el tope no se guarda», «Versión, hash y bitácora sobreviven al proceso; la caché se recarga de un volumen», «El volumen vuelve a llenar la memoria y se reconcilia con `siguiente`», «La reconciliación baja el archivo y compara el hash», «El hit y la marca vencida que saca Pedir se vuelcan», «El nodo pegado al origen pide al respaldo si el primario no contesta», «Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida», «Pruebas del borde: hit, miss, expulsión y STALE_LIMIT» y «Pruebas del respaldo en el borde».
 - Para qué se usa: es el nodo al que el cliente de F2-S08 le hace `GET`, y el nodo al que el origen de F2-S06 le manda el aviso. F2-R16 es la pauta de varios clientes en ese mismo nodo; F2-J13 la vuelve a correr con N=3 y M=4. F2-R19 evita que esos clientes del mismo nombre disparen cada uno su `GET` al origen. F2-R20 evita que una bajada que vuelve después del aviso quede como `hit` de la versión vieja, y evita que un 404 repetido vuelva a salir al origen mientras la marca de 10 s vive. F2-R21 evita que los tres bordes que guardaron el mismo archivo en el mismo instante revaliden juntos. F2-R22 hace que un paquete de bordes hable con una intermedia: el origen ve un fallo, no N, y el borde no conoce otra dirección si `siguiente` calla. F2-R23 hace que el tope mida el cuerpo: un apunte y un binario ocupan lo que pesan, y un archivo mayor que el tope se entrega sin vaciar la caché. F2-R24 hace que un reinicio con volumen no arranque vacío: la memoria se llena del disco y `siguiente` decide si esa copia todavía puede ser `hit`. F2-R17 hace que, si el primario no contesta, el nodo pegado al origen pida el archivo al respaldo, y que la ráfaga no pague el plazo en cada pedido. F2-R06 hace que, si nadie de arriba contesta, el lector reciba la copia vencida mientras la edad desde el vencimiento no pase de 60 s.
@@ -304,13 +313,13 @@ Están en `fase2/borde/borde_test.go`. El origen de cada prueba es falso y habla
 | `TestCopiaInvalidadaNoMandaVersionLocal` | Hay una copia, vence el TTL y el canal aplica el aviso. Luego se pide. | `miss` con el archivo. Los `GET` al origen van sin `X-Version-Local`. El log tiene `causa=invalidada` y no tiene `revalida`. | Una copia invalidada no se revalida, aunque el TTL ya venció. |
 | `TestRevalidaAvisoDuranteEsperaBajaEntero` | Corre con n=2, 3 y 4. Copia vencida. El origen confirma la misma versión y se queda frenado. El primero revalida; los demás se anotan en `espera_bajada`. Antes de soltarlo, el origen pasa a versión 2 y el canal aplica el aviso. Después, cada cliente hace 4 `hit`. | Los n lectores reciben 200 `miss` con el archivo. El origen vio tres `GET`: el primero sin versión local, la revalidación con `X-Version-Local: 1`, y la bajada otra vez sin versión local. El log de quien bajó tiene `revalida … renovo=no causa=revalida_sin_copia` y `guarda … version=2`, y no tiene `rechaza` ni `hit` en ese pedido. Los `hit` posteriores no suman `GET`. | El origen contestó. Perder la copia usable durante la espera no es `rechaza`, tampoco si esperan varios: se baja el archivo entero una vez y todos ven `miss`. La versión guardada es la del aviso, no la anterior. |
 | `TestRevalidaExpulsionDuranteEsperaBajaEntero` | Corre con n=2, 3 y 4. Tope de 1 byte. Copia vencida de `a.txt`. El origen se queda frenado en la revalidación. El primero revalida; los demás esperan esa bajada. Mientras tanto se pide `b.txt`, que expulsa `a.txt`. Luego se suelta el origen. Después, cada cliente hace 4 `hit` de `a.txt`. | `b.txt` es `miss` y el log tiene `expulsion recurso=a.txt`. Los n pedidos de `a.txt` terminan en 200 `miss` con `A`. La revalidación llevó versión local; la bajada posterior no. El log de quien bajó tiene `revalida_sin_copia` y `guarda` de `a.txt`, sin `rechaza` ni `hit` en ese pedido. | Expulsar la copia mientras se revalida tampoco es `rechaza` con el origen vivo, y los que esperaban reciben el mismo `miss`. |
-| `TestVariosClientesAlaVezCadaUnoElSuyo` | Tope de 4096 bytes. Corre con n=2, 3 y 4. n `GET` a la vez, cada cliente su archivo. Luego cada cliente hace 4 `hit` de su archivo. Luego esos mismos `hit` mientras otro nombre sigue frenado en el origen. Luego n `GET` a la vez de un nombre que todavía no está. Luego cada cliente hace 4 `hit` de ese nombre. | Cada respuesta es 200, con el `X-Pedido-Id` de quien pidió y el cuerpo de ese archivo. Los n primeros son `miss` y el origen ve n `GET`. Los `hit` no suman `GET`. Los `hit` durante el `miss` frenado traen el archivo de quien pidió. Los n del mismo nombre son `miss` y comparten una bajada: el origen pasa a n+2. Los `hit` siguientes de ese nombre no suman `GET`. En el log, las líneas de cada `pedido_id` nombran solo su recurso. | Varios clientes coinciden en el mismo borde, cada uno con varios pedidos. Un `hit` no sale con el archivo del `miss` de al lado. Pedidos de archivos distintos no se cruzan. Si varios piden el mismo, todos lo reciben. El historial se sigue por `pedido_id`. |
-| `TestColapsaMismoNombreAusente` | La misma corrida con 2, con 3 y con 4 clientes. En cada una, tantos `GET` a la vez de `apunte.txt`, que todavía no está. | Todos reciben 200 `miss` con `hola`. El origen vio un solo `GET`. Entre esos pedidos hay una sola línea `pide_origen`. Quien esperó tiene `miss causa=no_esta` y `espera_bajada … junto=<quien bajó>`, y no tiene `pide_origen`. | El mismo nombre ausente no dispara una bajada por cliente, tampoco con tres ni con cuatro. Cada `pedido_id` sigue en el historial. |
+| `TestVariosClientesAlaVezCadaUnoElSuyo` | Tope de 4096 bytes. Corre con n=2, 3 y 4. n `GET` a la vez, cada cliente su archivo. Luego cada cliente hace 4 `hit` de su archivo. Luego esos mismos `hit` mientras otro nombre sigue frenado en el origen. Luego, con el origen frenado en el nombre que todavía no está, el primero pide; cuando el origen ya recibió ese `GET`, se lanzan los demás y se espera a ver sus `espera_bajada`; recién entonces se suelta. Luego cada cliente hace 4 `hit` de ese nombre. | Cada respuesta es 200, con el `X-Pedido-Id` de quien pidió y el cuerpo de ese archivo. Los n primeros son `miss` y el origen ve n `GET`. Los `hit` no suman `GET`. Los `hit` durante el `miss` frenado traen el archivo de quien pidió. Los n del mismo nombre son `miss` y comparten una bajada: el origen pasa a n+2. Los `hit` siguientes de ese nombre no suman `GET`. En el log, las líneas de cada `pedido_id` nombran solo su recurso. | Varios clientes coinciden en el mismo borde, cada uno con varios pedidos. Un `hit` no sale con el archivo del `miss` de al lado. Pedidos de archivos distintos no se cruzan. Si varios piden el mismo, todos lo reciben. El historial se sigue por `pedido_id`. Frenar el origen hasta ver esas esperas deja a los n dentro de la ventana en que el nombre todavía no está. Un pedido que llegara después de guardar sería `hit` y no entraría en esta cuenta. |
+| `TestColapsaMismoNombreAusente` | La misma corrida con 2, con 3 y con 4 clientes. El origen se queda frenado en `apunte.txt`, que todavía no está. El primero pide. Cuando el origen ya recibió ese `GET`, se lanzan los demás y la prueba espera a ver sus `espera_bajada`. Recién entonces se suelta el origen. | Todos reciben 200 `miss` con `hola`. El origen vio un solo `GET`. Entre esos pedidos hay una sola línea `pide_origen`. Quien esperó tiene `miss causa=no_esta` y `espera_bajada … junto=<quien bajó>`, y no tiene `pide_origen`. | El mismo nombre ausente no dispara una bajada por cliente, tampoco con tres ni con cuatro. Cada `pedido_id` sigue en el historial. Frenar el origen hasta ver esas esperas deja a los n dentro de la ventana en que el nombre todavía no está. Un pedido que llegara después de guardar sería `hit` y no entraría en esta cuenta. |
 | `TestColapsaCopiaVencidaUnSoloGet` | Copia guardada, TTL vencido, origen que confirma la misma versión y se queda frenado. El primero revalida. Cuando el origen ya recibió ese `GET`, se lanzan los demás (1, 2 o 3) y la prueba espera a ver sus `espera_bajada`. Recién entonces se suelta el origen. | Todos reciben `hit` con `hola`. Tras el miss inicial, el origen vio un solo `GET` más, con `X-Version-Local: 1`. Quien esperó tiene `miss causa=expirada`, `espera_bajada` y `hit`, sin `pide_origen`. | La revalidación también se colapsa con 2, 3 y 4 clientes: n pedidos sobre la copia vencida no disparan n `GET`. Los que esperan reciben el `hit` renovado. Frenar el origen hasta ver esas esperas deja a los n dentro de la ventana en que la copia sigue vencida. Un pedido que llegara después de renovar sería `hit` y no entraría en esta cuenta. |
 | `TestColapsaFalloTodosRechazan` | Origen frenado, plazo 200 ms. La misma corrida con 2, con 3 y con 4 `GET` a la vez de un nombre ausente. | Todos son 503 `rechaza`, sin cuerpo. El origen vio un solo `GET`. Quien esperó tiene `espera_bajada` y `rechaza`. | Si la bajada falla, no se relanza: los 2, los 3 o los 4 reciben ese `rechaza`. |
 | `TestBajadaSigueSiElPrimeroCierra` | El origen se frena en `apunte.txt`. El primer cliente dispara la bajada. Luego se anotan 1, 2 o 3 clientes más (total 2, 3 o 4). Se cancela el contexto del primero y se suelta el origen. | Quienes esperaban reciben el archivo. El pedido siguiente es `hit`. El origen vio un solo `GET`. Cada espera tiene `espera_bajada … junto=k1`. | Cerrar el socket de quien disparó no cancela la bajada, tampoco si esperan dos o tres. La copia queda guardada. |
 | `TestAvisoDuranteBajadaNoGuardaVersionVieja` | Corre con n=2, 3 y 4. El origen tiene versión 1 y se queda frenado. n clientes piden ese nombre; uno baja y los demás esperan. Antes de soltarlo, el origen pasa a versión 2 y llega el aviso. Después un `GET` más, y luego cada cliente hace 4 `hit`. | Los n de la bajada reciben 200 `miss` con `viejo`. El log tiene `no_guarda causa=aviso_en_vuelo` y no tiene `guarda` en ese pedido. El origen vio un solo `GET` de esa bajada. El pedido siguiente es `miss` versión 2 con `nuevo`. Los n×4 `hit` posteriores traen `nuevo` y no suman `GET`. | El aviso llegó durante la bajada. El cliente recibe los bytes que ya venían, y esa versión vieja no queda como `hit`. El pedido siguiente baja la versión nueva. |
-| `TestAvisoVersionMenorNoPisaAnotacion` | Corre con n=2, 3 y 4. Hay copia de versión 1. Llega el aviso de versión 3 y después el de versión 2. Luego un aviso sin `X-Version`. El origen queda en versión 2 y n clientes piden a la vez. Después un `GET` más. El origen pasa a versión 3, se pide, y cada cliente hace 4 `hit`. | Tras el aviso de versión 2, y otra vez tras el aviso sin `X-Version`, la anotación sigue en 3. Los n reciben `miss` con `dos`. El log tiene `no_guarda causa=aviso_en_vuelo` y no tiene `guarda` de la versión 2. El origen vio un solo `GET` de esa bajada. El pedido siguiente no es `hit`: es `miss causa=invalidada` y vuelve a bajar. La versión 3 sí se guarda. Los n×4 `hit` posteriores traen `tres` y no suman `GET`. | Un aviso de versión menor, o sin `X-Version`, no baja el número anotado. `guardar` sigue mirando el 3, así que una bajada de versión 2 no queda como `hit`. El aviso igual marca la copia. |
+| `TestAvisoVersionMenorNoPisaAnotacion` | Corre con n=2, 3 y 4. Hay copia de versión 1. Llega el aviso de versión 3 y después el de versión 2. Luego un aviso sin `X-Version`. El origen queda en versión 2 y se queda frenado. El primero pide; cuando el origen ya recibió ese `GET`, se lanzan los demás y se espera a ver sus `espera_bajada`; recién entonces se suelta. Después un `GET` más. El origen pasa a versión 3, se pide, y cada cliente hace 4 `hit`. | Tras el aviso de versión 2, y otra vez tras el aviso sin `X-Version`, la anotación sigue en 3. Los n reciben `miss` con `dos`. El log tiene `no_guarda causa=aviso_en_vuelo` y no tiene `guarda` de la versión 2. El origen vio un solo `GET` de esa bajada. El pedido siguiente no es `hit`: es `miss causa=invalidada` y vuelve a bajar. La versión 3 sí se guarda. Los n×4 `hit` posteriores traen `tres` y no suman `GET`. | Un aviso de versión menor, o sin `X-Version`, no baja el número anotado. `guardar` sigue mirando el 3, así que una bajada de versión 2 no queda como `hit`. El aviso igual marca la copia. Frenar el origen hasta ver esas esperas deja a los n dentro de la ventana en que esa bajada no ha vuelto. Un pedido que llegara después abriría otro `GET`, porque la versión 2 no se guarda. |
 | `TestPedidoTrasAvisoNoSeUneALaBajadaVieja` | Corre con n=2, 3 y 4. El origen tiene versión 1 y se queda frenado. n clientes piden ese nombre; uno baja y los demás esperan. Antes de soltarlo, el origen pasa a versión 2 y se aplica el aviso. Luego otros n clientes piden el mismo nombre, todavía con el origen frenado. | Los n de la bajada anterior reciben `viejo`. Los n posteriores no anotan `junto=a1`, comparten una bajada nueva y reciben `nuevo` versión 2. El origen vio dos `GET`. Quien bajó primero anota `no_guarda` y no `guarda` de la versión 1. El `GET` siguiente es `hit` de `nuevo` y no suma otro `GET`. | Un pedido que llega después del aviso no se une a la bajada vieja. Quien ya esperaba sí recibe esa entrega. La versión vieja no pisa a la nueva. |
 | `TestAvisoPerdidoNoSacaLaBajada` | Corre con n=2, 3 y 4. Origen frenado, n clientes en la misma bajada, `PerderAvisos(true)` y un aviso que responde 202. Luego otro cliente pide el mismo nombre. | Ese cliente anota `espera_bajada junto=a1`. Todos reciben `hola`. El origen vio un solo `GET` y hay una sola línea `pide_origen`. | Un aviso que no se aplica no saca la bajada en curso. El pedido siguiente sigue colapsando. |
 | `TestPanicoAlGuardarSueltaElCerrojo` | El reloj entra en pánico en la segunda lectura, cuando `guardar` tiene el cerrojo. Luego el reloj vuelve y se pide otra vez. | El primer `GET` se corta. El segundo, con plazo de 1 s, es `miss` con `hola`. | Un pánico en `guardar` suelta el cerrojo. El nodo sigue atendiendo. |
@@ -324,7 +333,7 @@ Están en `fase2/borde/borde_test.go`. El origen de cada prueba es falso y habla
 | `TestAzarTTLGuardaEntre30y33` | Corre con n=2, 3 y 4. n bordes guardan `apunte.txt` en el mismo instante. Luego, a los 29 s, n clientes hacen 4 `hit` cada uno contra el primer borde. | Cada `guarda` tiene `expira` entre 30 y 33 s. El origen vio n `GET`. A los 29 s los n×4 son `hit` y el origen no suma `GET`. | Con TTL de 30 s el vencimiento no sale de 30–33, tampoco si guardan varios bordes. A los 29 s nadie vence: el azar solo suma. |
 | `TestAzarTTLRenovar304SumaOtraVez` | Corre con n=2, 3 y 4. Copia vencida, origen que confirma la misma versión. Tras el `304`, n clientes hacen 4 `hit`. | El lector ve `hit`. El log tiene `revalida … renovo=si` y el `expira` cae entre 30 y 33 s desde ese instante. Los n×4 `hit` no suman `GET`. | El `304` vuelve a sumar el azar. No deja a todos renovados exactamente a 30 s. |
 | `TestTTLDe3SegundosNoSumaAzar` | Corre con n=2, 3 y 4. TTL de 3 s. A los 2 s, n clientes hacen 4 `hit`. A los 4 s se pide otra vez. | El `guarda` vence a los 3 s. A los 2 s los n×4 son `hit`. A los 4 s el pedido es `miss causa=expirada`. | Con TTL de 3 s no se suma nada. El escenario que espera 4 s sigue viendo la copia obsoleta. |
-| `TestIntermediaColapsaPaqueteUnSoloGet` | Corre con n=2, 3 y 4 bordes. Cada borde tiene `siguiente` = canal de la intermedia y `origen_canal` vacío. El origen se frena en `apunte.txt`. Los n bordes piden a la vez. Luego cada borde hace 4 `hit`. | Los n reciben `miss` con `hola`. El origen vio un solo `GET`. La intermedia tiene una sola línea `pide_origen` y, si n>1, `espera_bajada`. Los n×4 `hit` no suman `GET`. | El paquete no dispara un `GET` por borde. El borde no necesita la dirección del origen. El hit sigue saliendo de cada borde. |
+| `TestIntermediaColapsaPaqueteUnSoloGet` | Corre con n=2, 3 y 4 bordes. Cada borde tiene `siguiente` = canal de la intermedia y `origen_canal` vacío. El origen se frena en `apunte.txt` hasta ver los n−1 `espera_bajada`. Los n bordes piden a la vez. Luego cada borde hace 4 `hit`. | Los n reciben `miss` con `hola`. El origen vio un solo `GET`. La intermedia tiene una sola línea `pide_origen` y, si n>1, `espera_bajada`. Los n×4 `hit` no suman `GET`. | El paquete no dispara un `GET` por borde. El borde no necesita la dirección del origen. El hit sigue saliendo de cada borde. |
 | `TestIntermediaCaidaNoSaltaAlOrigen` | Corre con n=2, 3 y 4. La intermedia no escucha. Cada borde hace 4 `GET` de `apunte.txt`. | Cada pedido es 503 `rechaza`. El log tiene `nodo_caido destino=siguiente` o `timeout destino=siguiente`. El origen vio 0 `GET`. | Si `siguiente` calla, el borde no salta al origen, tampoco con varios bordes y varios pedidos. |
 | `TestIntermediaRevalida304SinCuerpo` | Corre con n=2, 3 y 4. Primera bajada. Se vence el TTL solo en los bordes; la intermedia sigue fresca. Los n revalidan a la vez. Luego 4 `hit` cada uno. | Todos reciben `hit` con `hola`. El origen sigue en un `GET`. Cada borde anota `revalida … renovo=si`. | El `304` vale en el salto a la intermedia. El origen no ve la revalidación del paquete. |
 | `TestAvisoPasaPorIntermedia` | Corre con n=2, 3 y 4. Copias guardadas. El origen pasa a versión 2 y el aviso llega al canal de la intermedia. Luego cada borde pide y hace 4 `hit`. | La intermedia anota `invalidacion_recibida`. Cada borde anota `invalidacion_recibida` y el pedido es `miss causa=invalidada` con `nuevo`. Los `hit` posteriores traen `nuevo`. | El aviso baja de la intermedia al paquete. Un borde no depende de que el origen le hable directo. |
@@ -1015,4 +1024,402 @@ Estas pruebas usan bordes falsos. El borde real se prueba en la sección `fase2/
 
 Nota del 20 dic: las pruebas de origen siguen sin `jerarquia`. F2-J13 es plana, así que ese camino tiene que seguir verde. La jerarquía cambia a quién avisa el origen. Esa rama está pedida a Samy en la nota de F2-R22: una prueba en `fase2/origen` con `jerarquia=true`. El reenvío de la intermedia a los bordes ya está en `TestAvisoPasaPorIntermedia`.
 
-Revisado por Rubén el 21 dic (F2-S08). El selector y el cliente cambian de borde cuando uno no responde o `rechaza`; anotan `solicitud` y `respuesta`; no hablan con el origen. `go test ./fase2/cliente -race -count=1` pasa. Una corrida con origen y tres bordes reales el mismo día: al apagar `borde-1`, el cliente pasó a `borde-2`. F2-S08 sigue en `[~]` hasta que Samy decida qué hacer con las observaciones de la entrada «El cliente solo habla con bordes»: comentarios públicos incompletos, pruebas con bordes falsos, `Validar` sin IP literal en la `direccion`, y la cita del contrato que no está en `docs/contrato.md`. El 22 dic toca la prueba abarcadora de 3 bordes, 4 clientes y 4 pedidos cada uno (entrada «Pruebas abarcadoras de origen, cliente e invalidación»).
+Revisado por Rubén el 21 dic (F2-S08). El selector y el cliente cambian de borde cuando uno no responde o `rechaza`; anotan `solicitud` y `respuesta`; no hablan con el origen. `go test ./fase2/cliente -race -count=1` pasa. Una corrida con origen y tres bordes reales el mismo día: al apagar `borde-1`, el cliente pasó a `borde-2`. F2-S08 sigue en `[~]` hasta que Samy decida qué hacer con las observaciones de la entrada «El cliente solo habla con bordes»: comentarios públicos incompletos, pruebas con bordes falsos, `Validar` sin IP literal en la `direccion`, y la cita del contrato que no está en `docs/contrato.md`. El 22 dic toca la prueba abarcadora de 3 bordes, 4 clientes y 4 pedidos cada uno (entrada «Pruebas abarcadoras de origen, cliente e invalidación»). El 26 dic, en F2-J06, `Nuevo`, `Respuesta`, `Cliente`, `Selector`, `NuevoSelector`, `Orden`, `NoRespondio` y `Respondio` quedaron con la línea del tablero. Las otras observaciones de F2-S08 se quedan. El mismo día, para F2-J13, `NuevoPrimero` pone un borde al frente del selector y `cmd/cliente -borde` usa esa función: el `GET` sale contra la dirección de ese borde.
+
+## fase2/arranque
+
+- Qué es: el arranque de la topología nativa (F2-J12). Un origen, N bordes y M clientes, leídos de la configuración.
+- Dónde: `fase2/arranque/arranque.go`. El ejecutable es `fase2/cmd/arranque`. Se prueba con `go test ./fase2/arranque`.
+- Qué hace: `Plan` arma la lista de procesos: el primario, la intermedia si `jerarquia`, un proceso por cada nombre de `bordes`, y `cliente-1` … `cliente-M`. N es `len(bordes)`. M es `clientes`. `Arrancar` compila `origen`, `borde` y `cliente`, lanza cada uno en su proceso, espera `pedido=arranque listo` en `logs/<nodo>.log` y comprueba que las direcciones de escucha aceptan TCP. El orden es origen, intermedia si hay, bordes y clientes: el borde reconcilia con `siguiente` al arrancar. `cmd/cliente -esperar` anota `listo` y se queda vivo, para que los M clientes sean procesos y no un pedido que termina. `-una-vez` levanta, comprueba y para. Sin esa bandera, la topología sigue hasta Ctrl+C. `PararClientes` para solo los M clientes y deja origen y bordes: F2-J13 lo usa para que esos mismos nombres pidan archivos.
+- Por qué: F2-J12 pide un guion que lea N y M de la configuración y no deje escrito que la red es de dos bordes y un cliente. Procesos separados cumplen «sin memoria compartida». La lista de `bordes` de este arranque es la que recorren la invalidación (F2-S06) y, cuando exista, el DNS (F2-S19). La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «El arranque lee N y M de la configuración».
+- Para qué se usa: dejar la red en marcha para F2-J13 y el checklist. F2-J02 levanta origen, bordes y un cliente que sí pide; no usa los M clientes en `-esperar`. F2-J13 usa esta misma pieza con N=3 y M=4.
+- Qué no hace: no pide archivos, no arranca el respaldo (F2-J16), no implementa el DNS y no usa Docker. Un `docker run` por nodo sigue siendo F2-R15.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/arranque/arranque_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestPlanLeeNYMDeLaConfiguracion` | Arma el plan con n=2, 3 y 4 bordes y m=4 clientes. | Hay 1+n+4 procesos; los bordes se llaman `borde-1`…`borde-n`; los clientes `cliente-1`…`cliente-4` llevan `-esperar`. | N y M salen de esa configuración. Un código escrito para un solo tamaño fallaría al pasar de 2 a 4. |
+| `TestPlanNoDejaEscritoDosBordesYUnCliente` | Configuración con 2 bordes y 3 clientes. | El plan es origen, borde-1, borde-2, cliente-1, cliente-2, cliente-3. | No está fijo el par «dos bordes y un cliente» de la fase 1. |
+| `TestPlanRechazaCeroClientes` | `clientes = 0`. | `Plan` devuelve error. | Sin M no hay topología de esta entrega. |
+| `TestPlanJerarquiaSumaLaIntermedia` | `jerarquia = true`. | El segundo proceso es `intermedia`. | Si los bordes piden a la intermedia, el arranque la levanta. |
+| `TestArranqueProcesosSeparados` | Compila los binarios y levanta n=2, 3 y 4 con m=4, puertos libres y logs propios. | Cada nodo tiene un pid distinto; cada log tiene `listo`; N y M coinciden. | Los nodos son procesos separados y el `listo` es de esta corrida. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/arranque -race -count=1
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/arranque -config fase2/config.json -una-vez
+```
+
+Qué hace el código que se corrió: `Plan` lee `fase2/config.json` (3 bordes, 4 clientes). `Arrancar` lanza el primario en `8000`/`8100`, `borde-1` en `8001`/`8101`, `borde-2` en `8002`/`8102`, `borde-3` en `8003`/`8103`, y `cliente-1` … `cliente-4` con `-esperar`. Cada hijo es un proceso. `-una-vez` para al terminar.
+
+Qué comprueba la corrida: `go test ./fase2/arranque -race -count=1` pasa, incluidas las de n=2, 3 y 4. `go test ./fase2/... -race -count=1` pasa. La corrida real imprime `origen listo`, los tres bordes, los cuatro clientes, `topologia origen=1 bordes=3 clientes=4 cifrado=false` y `arranque una-vez: N=3 M=4`. En `logs/` quedan `origen.log`, `borde-1.log`, `borde-2.log`, `borde-3.log` y `cliente-1.log` … `cliente-4.log`, cada uno con `pedido=arranque listo`. El origen anota `bordes=3`. Cada borde anota su `direccion`, su `canal` y `siguiente=127.0.0.1:8100`. Cada cliente anota `bordes=3 clientes=4`.
+
+Por qué ese resultado demuestra F2-J12: hay un origen, N=3 bordes y M=4 clientes, y esos números salieron del JSON, no de constantes del arranque. Cada nodo escribió su propio `logs/<nodo>.log`, así que no compartían proceso. `cifrado=false` está en la configuración. La lista de tres bordes es la de `fase2/config.json`, la misma que usa la invalidación. Esta corrida no pide archivos: miss y hit en procesos separados es F2-J02; las tres pautas son F2-J13. F2-J12 queda en `[~]` hasta que Samy revise.
+
+## fase2/linea
+
+- Qué es: el primer intercambio entre dos procesos (F2-J01). Uno manda una línea, el otro la recibe, y los dos la anotan.
+- Dónde: `fase2/linea/linea.go`. Los ejecutables son `fase2/cmd/linea` (`-rol escucha|envia`) y `fase2/cmd/j01` (lanza los dos). Se prueba con `go test ./fase2/linea`.
+- Qué hace: `EscucharYAnotar` abre `origen_canal` de la configuración, espera una conexión, recibe la línea por `transporte` y anota `recibe linea=… cifrado=false destino=…`. `EnviarYAnotar` marca esa misma dirección, manda la línea y anota `envia linea=…`. `Correr` lanza los dos procesos, espera a que terminen y exige que `logs/j01-escucha.log` y `logs/j01-envia.log` tengan la misma línea, `cifrado=false` y la dirección del JSON. `config.Cargar` rechaza `cifrado=true`.
+- Por qué: las pruebas de `fase2/transporte` mandan bytes dentro del mismo proceso y no escriben `logs/`. F2-J01 pide dos procesos, la misma línea en los dos historiales, `cifrado=false` en la configuración y direcciones del arranque estático. La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «Una línea entre dos procesos, cifrado=false y arranque estático».
+- Para qué se usa: dejar visto que dos programas distintos se hablan por la dirección escrita en el JSON, en claro, y que el historial de cada uno lo registra. El miss y el hit con origen, borde y cliente son F2-J02.
+- Qué no hace: no habla HTTP, no pide archivos, no levanta N bordes ni M clientes y no cifra.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/linea/linea_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestDosProcesosAnotanLaMismaLinea` | Con n=2, 3 y 4 bordes en el JSON, lanza los dos procesos y manda `hola-j01-nN`. | Los dos logs tienen esa línea, `cifrado=false` y el `origen_canal` de esa configuración. | Son procesos distintos: cada uno escribe su archivo. La línea es la misma. El tamaño de la lista de bordes no cambia el intercambio. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestDireccionSaleDeLaConfiguracion` | `origen_canal` es un puerto libre, distinto de `8100`. | El log de `j01-envia` lleva `destino=` ese puerto. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/linea -race -count=1
+go run ./fase2/cmd/j01 -config fase2/config.json -texto hola-j01
+```
+
+Qué hace el código que se corrió: `j01-escucha` abre `127.0.0.1:8100`, leído de `origen_canal` en `fase2/config.json`. `j01-envia` marca esa dirección, un intento, y manda `hola-j01`. Los dos anotan. `cifrado` del JSON es `false`.
+
+Qué comprueba la corrida: `go test ./fase2/linea -race -count=1` pasa, incluidas n=2, 3 y 4. La corrida real deja:
+
+```text
+j01-escucha pedido=arranque listo cifrado=false escucha=127.0.0.1:8100 origen_canal=127.0.0.1:8100
+j01-envia pedido=arranque listo cifrado=false destino=127.0.0.1:8100
+j01-envia pedido=j01 envia linea=hola-j01 cifrado=false destino=127.0.0.1:8100
+j01-escucha pedido=j01 recibe linea=hola-j01 cifrado=false destino=127.0.0.1:8100
+j01-envia pedido=j01 recibe linea=recibido hola-j01 cifrado=false destino=127.0.0.1:8100
+j01 linea=hola-j01 destino=127.0.0.1:8100 cifrado=false
+```
+
+Por qué ese resultado demuestra F2-J01: hay dos procesos (`j01-envia` y `j01-escucha`), cada uno con su log. Los dos anotaron `linea=hola-j01`. Los dos anotaron `cifrado=false`. Los dos anotaron `127.0.0.1:8100`, que es `origen_canal` del JSON, no un nombre ni una dirección escrita en el código. Esta corrida no pide un archivo: eso es F2-J02. F2-J01 queda en `[~]` hasta que Samy revise.
+
+## fase2/j02
+
+- Qué es: miss, bajada y hit con procesos separados (F2-J02). El mismo camino que `fase1/arrancar_sistema.py` en Ray: el primer `GET` es miss y baja; el siguiente del mismo nombre es hit.
+- Dónde: `fase2/j02/j02.go`. El ejecutable es `fase2/cmd/j02`. Se prueba con `go test ./fase2/j02`.
+- Qué hace: `Correr` lee la configuración, compila `origen`, `borde` y `cliente`, y lanza el primario, un proceso por cada borde de la lista, y `cliente-1`. Cada hijo es un binario. El cliente pide `apunte.txt` una vez (miss) y después m=4 veces (hit). Comprueba `logs/`: el primer `GET` es `miss` y `pide_origen`; los hit no suman otro `responde` en el origen. Las direcciones salen del JSON. `cifrado=true` no arranca.
+- Por qué: las pruebas de `fase2/borde` montan un origen falso en el mismo proceso. F2-J02 pide origen, borde y cliente separados, sin memoria compartida, y el contrato de `docs/contrato.md`. Un solo cliente y pedidos en serie dejan esta casilla distinta de F2-J13. La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «Miss, bajada y hit en procesos separados».
+- Para qué se usa: dejar visto que, con nodos de verdad, el borde guarda la copia y el segundo pedido no vuelve al origen. Publicar es F2-J10. Las tres pautas con varios clientes y varios bordes a la vez son F2-J13.
+- Qué no hace: no publica, no apaga un borde, no parte el origen, no arranca el respaldo y no lanza M clientes pidiendo a la vez.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/j02/j02_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestMissLuegoHitProcesosSeparados` | Con n=2, 3 y 4 bordes, levanta origen, esos n bordes y un cliente. El cliente pide `apunte.txt` y después m=4 hit. | El primero es `miss`; los m son `hit`; `borde-1` anota un solo `pide_origen`; el origen ve un `GET`; `borde-2`…`borde-n` no bajan. | Son procesos distintos. El miss baja. El hit no vuelve al origen. El selector usa el primer borde de la lista. El tamaño de N no cambia ese camino. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestDireccionSaleDeLaConfiguracion` | `borde-1` escucha un puerto libre, distinto de `8001`. | El log de `borde-1` lleva `direccion=` ese puerto; el cliente anota `fuente=borde-1`. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/j02 -race -count=1
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/j02 -config fase2/config.json
+```
+
+Qué hace el código que se corrió: `Correr` lee `fase2/config.json` (origen `8000`/`8100`, bordes `8001`/`8002`/`8003`, `cifrado=false`). Lanza el primario, los tres bordes y `cliente-1`. El cliente pide `apunte.txt` cinco veces: un miss y m=4 hit. Cada nodo es un proceso. Al terminar, para a los hijos.
+
+Qué comprueba la corrida: `go test ./fase2/j02 -race -count=1` pasa, incluidas n=2, 3 y 4 y m=4. `go test ./fase2/... -race -count=1` pasa. La corrida real deja:
+
+```text
+4db500 resultado=miss version=1 fuente=borde-1 bytes=50
+f8ca17 resultado=hit version=1 fuente=borde-1 bytes=50
+f130f4 resultado=hit version=1 fuente=borde-1 bytes=50
+5df698 resultado=hit version=1 fuente=borde-1 bytes=50
+50428f resultado=hit version=1 fuente=borde-1 bytes=50
+j02 recurso=apunte.txt miss=1 hit=4 origen_get=1 cifrado=false fuente=borde-1
+```
+
+En `logs/cliente-1.log`, `4db500` es `solicitud` a `borde-1` y `respuesta resultado=miss version=1`. Los cuatro siguientes son `hit`. En `logs/borde-1.log`, `4db500` anota `miss causa=no_esta`, `pide_origen recurso=apunte.txt` y `guarda version=1 bytes=50`. Los hit anotan `hit … estado=fresca`. En `logs/origen.log` hay una sola línea `4db500 responde recurso=apunte.txt version=1`. `logs/borde-2.log` y `logs/borde-3.log` solo tienen `listo`.
+
+Por qué ese resultado demuestra F2-J02: origen, `borde-1` y `cliente-1` escribieron cada uno su log, así que no compartían proceso ni memoria. El primer `GET` fue `miss` y el borde pidió al origen: el archivo no estaba en la caché. El origen entregó la versión 1 y 50 bytes, el contrato de `docs/contrato.md` para un miss. Los cuatro `GET` siguientes fueron `hit` con la misma versión y los mismos 50 bytes, y el origen no anotó otro `responde` de `apunte.txt`. `borde-2` y `borde-3` no bajaron: el selector eligió el primero de la lista. Las direcciones son las de `fase2/config.json`. `cifrado=false`. Esta corrida no lanza M clientes pidiendo a la vez ni hace que los tres bordes pidan juntos: eso es F2-J13. F2-J02 queda en `[~]` hasta que Samy revise.
+
+## fase2/j10
+
+- Qué es: publicar sin pasar por la caché (F2-J10). El `PUT` y el `DELETE` van a `origen_http`. El cliente pide por el borde. El borde responde `405` a `PUT` y `DELETE`.
+- Dónde: `fase2/j10/j10.go`. El ejecutable es `fase2/cmd/j10`. Se prueba con `go test ./fase2/j10`.
+- Qué hace: `Correr` lee la configuración, lanza el primario, un proceso por cada borde de la lista, y pide con `cliente-1`. Publica `j10.txt` con `PUT` en `origen_http`. El primer `GET` por el borde es `miss` y `guarda`. Un segundo `PUT` sube la versión; el origen invalida; el `GET` siguiente es `miss causa=invalidada` con la versión nueva. Tras cada miss hay m=4 `hit`. Un `PUT` y un `DELETE` contra la dirección del borde responden `405` y el archivo del origen no cambia. El `DELETE` en el origen hace que el borde deje de servir la copia: `file_doesnt_exist` y `borra`. Las direcciones salen del JSON. `cifrado=true` no arranca.
+- Por qué: `TestPutYDeleteNoTocanLaCache` y las pruebas del origen cubren el 405 y el aviso en el mismo proceso. F2-J10 pide la corrida con nodos separados y evidencia en `logs/`. El archivo es `j10.txt` para no pisar los apuntes. La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «Publicar sin pasar por la caché».
+- Para qué se usa: dejar visto que quien publica habla solo con el origen, que el aviso llega a los N bordes, y que el lector ve el archivo nuevo, la versión nueva y el borrado. Congelar el texto de invalidar es F2-J03. El aviso perdido es F2-J04.
+- Qué no hace: no simula `PerderAvisos`, no apaga un borde, no corre las tres pautas y no arranca el respaldo.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/j10/j10_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestPublicarSinPasarPorLaCache` | Con n=2, 3 y 4 bordes, publica, lee, reemplaza, intenta publicar en el borde, y borra. Tras cada miss, m=4 pedidos. | 2 `miss`, 8 `hit`, 5 `file_doesnt_exist`; cada borde anota `invalidacion_recibida`; `j10.txt` sale de `contenido/`. | Publicar no pasa por la caché. El reemplazo invalida. El DELETE deja de servir la copia. El tamaño de N no cambia el aviso. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestDireccionSaleDeLaConfiguracion` | `borde-1` escucha un puerto libre, distinto de `8001`. | El log de `borde-1` lleva `direccion=` ese puerto. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/j10 -race -count=1
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/j10 -config fase2/config.json
+```
+
+Qué hace el código que se corrió: `Correr` lee `fase2/config.json` (`origen_http` `127.0.0.1:8000`, bordes `8001`/`8002`/`8003`, `cifrado=false`). Lanza el primario y los tres bordes. `PUT j10.txt` con `j10-v1` en `8000`. `cliente-1` pide por `borde-1`: un miss y m=4 hit. `PUT` con `j10-v2`. Otra vez miss y m=4 hit. `PUT` y `DELETE` contra `8001`: 405. `DELETE` en `8000`. El cliente pide: `file_doesnt_exist`. Cada nodo es un proceso. Al terminar, para a los hijos. `contenido/j10.txt` no queda.
+
+Qué comprueba la corrida: `go test ./fase2/j10 -race -count=1` pasa, incluidas n=2, 3 y 4 y m=4. `go test ./fase2/... -race -count=1` pasa. La corrida real deja:
+
+```text
+put nuevo version=1 bordes=borde-1,borde-2,borde-3
+c490cc resultado=miss version=1 fuente=borde-1 bytes=6
+put reemplazo version=2 bordes=borde-1,borde-2,borde-3
+97e02f resultado=miss version=2 fuente=borde-1 bytes=6
+borde put=405 delete=405 archivo=j10-v2
+delete version=3 bordes=borde-1,borde-2,borde-3
+e27f60 resultado=file_doesnt_exist version= fuente=borde-1 bytes=0
+j10 recurso=j10.txt version_nueva=1 version_reemplazo=2 cifrado=false fuente=borde-1
+```
+
+En `logs/origen.log`, `f5d02f` es `publica … version=1 metodo=PUT` e `invalidar … bordes=borde-1,borde-2,borde-3`. `c490cc` es `responde … version=1`. `bb4b7d` publica la versión 2 e invalida a los tres. `97e02f` responde versión 2. `45983c` es `DELETE` versión 3. `e27f60` responde `file_doesnt_exist`. En `logs/borde-1.log`, el alta es `miss causa=no_esta`, `pide_origen` y `guarda version=1 bytes=6`; el reemplazo es `invalidacion_recibida … version_local=1 version=2 habia_copia=si`, `miss causa=invalidada` y `guarda version=2`; el borrado es `miss causa=invalidada`, `borra … causa=file_doesnt_exist`. `borde-2` y `borde-3` anotan los tres `invalidacion_recibida` y no bajan el archivo.
+
+Por qué ese resultado demuestra F2-J10: el `PUT` del archivo nuevo fue a `127.0.0.1:8000`, no al borde. El cliente lo recibió por `borde-1` como `miss` y el borde anotó `guarda`. El segundo `PUT` invalidó la copia; el `GET` siguiente trajo la versión 2, no la 1. El `PUT` y el `DELETE` contra `8001` respondieron `405` y el disco del origen siguió en `j10-v2`. El `DELETE` en el origen hizo que el borde borrara la copia vieja y el cliente viera `file_doesnt_exist`. Los tres bordes recibieron el aviso: la lista es la de `fase2/config.json`. `cifrado=false`. Esta corrida no congela el texto de invalidar (F2-J03) ni simula un aviso perdido (F2-J04). F2-J10 queda en `[~]` hasta que Samy revise.
+
+## fase2/j03
+
+- Qué es: la sesión de F2-J03. Se congela el texto de invalidar y de revalidar, y la expulsión LRU se ve en el log de una corrida con procesos separados.
+- Dónde: `fase2/j03/j03.go`. El ejecutable es `fase2/cmd/j03`. Se prueba con `go test ./fase2/j03`.
+- Qué hace: `Correr` lee la configuración, lanza el primario, un proceso por cada borde de la lista, y pide con `cliente-1`. Primero pide los tres apuntes: el par cabe en 160 bytes y el trío no; el log anota `expulsion … politica=LRU`. Después publica `j03.txt`, invalida con un segundo `PUT`, y el `GET` siguiente es `miss causa=invalidada`. Con `P20_TTL=3` espera 4 s: la copia vencida revalida; misma versión es `revalida renovo=si` y `hit`; el disco cambia sin `PUT` y, vencida otra vez, es `revalida renovo=no bajo_otra=si` y `miss`. Las direcciones salen del JSON. `cifrado=true` no arranca.
+- Por qué: las pruebas de `fase2/borde` ya cubren el aviso, el `304` y el LRU contra un origen falso, en el mismo proceso. F2-J03 pide dejar el texto fijo y ver la expulsión en `logs/` con nodos de verdad. El texto congelado está en `docs/fase2/decisiones.md`, entrada del 26 dic «Texto congelado de invalidar y de revalidar».
+- Para qué se usa: que los dos puedan decir, con las mismas palabras, qué hace un aviso, qué hace una revalidación y cómo se ve la expulsión. El aviso perdido es F2-J04. Las tres pautas son F2-J13.
+- Qué no hace: no simula `PerderAvisos`, no apaga un borde, no parte el origen, no corre las tres pautas y no arranca el respaldo.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/j03/j03_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestInvalidarRevalidarYExpulsion` | Con n=2, 3 y 4 bordes, expulsa, invalida y revalida las dos ramas. Tras el miss invalidado y tras la revalidación de la misma versión, m=4 `hit`. | `expulsion recurso=apunte-2.txt`; `causa=invalidada`; `renovo=si` y `bajo_otra=si`; cada borde anota `invalidacion_recibida`. | El texto congelado se cumple con procesos separados. El tamaño de N no cambia el aviso. La expulsión se ve en el log. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestDireccionSaleDeLaConfiguracion` | `borde-1` escucha un puerto libre, distinto de `8001`. | El log de `borde-1` lleva `direccion=` ese puerto. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/j03 -race -count=1
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/j03 -config fase2/config.json
+```
+
+Qué hace el código que se corrió: `Correr` lee `fase2/config.json` (`origen_http` `127.0.0.1:8000`, bordes `8001`/`8002`/`8003`, capacidad 160, `cifrado=false`) y pone `P20_TTL=3` en los hijos. Lanza el primario y los tres bordes. `cliente-1` pide `apunte.txt`, `apunte-2.txt`, otra vez `apunte.txt` y `apunte-3.txt`: al entrar el tercero sale `apunte-2.txt`. `PUT j03.txt` con `j03-v1`, miss y m=4 hit. `PUT` con `j03-v2`: el `GET` siguiente es `miss causa=invalidada`. Espera 4 s: `revalida renovo=si` y `hit`. Escribe `j03-v3` en disco sin `PUT`, espera 4 s: `revalida renovo=no bajo_otra=si` y `miss` versión 3. Cada nodo es un proceso. Al terminar, para a los hijos. `contenido/j03.txt` no queda.
+
+Qué comprueba la corrida: `go test ./fase2/j03 -race -count=1` pasa, incluidas n=2, 3 y 4 y m=4. `go test ./fase2/... -race -count=1` pasó en la segunda corrida; la primera falló en `TestIntermediaColapsaPaqueteUnSoloGet` (el origen se suelta antes de ver `espera_bajada`; no es de F2-J03). La corrida real deja:
+
+```text
+38ff65 resultado=miss version=1 fuente=borde-1 bytes=50
+007126 resultado=miss version=1 fuente=borde-1 bytes=73
+bd0ce8 resultado=hit version=1 fuente=borde-1 bytes=50
+c49c02 resultado=miss version=1 fuente=borde-1 bytes=76
+77c170 resultado=miss version=1 fuente=borde-1 bytes=73
+a77c67 resultado=miss version=1 fuente=borde-1 bytes=6
+9826ce resultado=miss version=2 fuente=borde-1 bytes=6
+0b0ad1 resultado=hit version=2 fuente=borde-1 bytes=6
+f0ddfd resultado=miss version=3 fuente=borde-1 bytes=6
+j03 recurso=j03.txt expulsion=apunte-2.txt ttl=3 cifrado=false fuente=borde-1
+```
+
+En `logs/borde-1.log`, `c49c02` anota `expulsion recurso=apunte-2.txt version=1 politica=LRU entra=apunte-3.txt bytes=73 entra_bytes=76`. `124785` es `invalidacion_recibida recurso=j03.txt version_local=1 version=2 habia_copia=si`. `9826ce` es `miss causa=invalidada version=1 estado=invalidada` y `guarda version=2`. `0b0ad1` es `miss causa=expirada`, `revalida … renovo=si` y `hit`. `f0ddfd` es `miss causa=expirada`, `revalida … version_origen=3 renovo=no bajo_otra=si` y `guarda version=3`. En `logs/origen.log`, `0b0ad1` responde `misma=si` y `f0ddfd` responde `version=3 misma=no`. `borde-2` y `borde-3` anotan los dos `invalidacion_recibida` y no bajan el archivo.
+
+Por qué ese resultado demuestra F2-J03: el texto de invalidar se ve en el aviso que marca y no borra, y en el `GET` siguiente que no sirve la versión 1. El texto de revalidar se ve en las dos ramas: misma versión, `304` y `hit`; otra versión, cuerpo nuevo y `miss`. La expulsión se ve en el log con `politica=LRU` cuando el trío de 50+73+76 no cabe en 160. Origen, `borde-1` y `cliente-1` escribieron cada uno su log. `cifrado=false`. Esta corrida no simula un aviso perdido (F2-J04). F2-J03 queda en `[~]` hasta que Samy revise.
+
+## fase2/j04
+
+- Qué es: borde apagado e invalidación perdida con procesos separados (F2-J04). Un borde caído no impide el pedido. El aviso que no llega, y el que llega y no se aplica, quedan en el historial.
+- Dónde: `fase2/j04/j04.go`. El ejecutable es `fase2/cmd/j04`. Se prueba con `go test ./fase2/j04`.
+- Qué hace: `Correr` lee la configuración, lanza el primario, un proceso por cada borde y `cliente-1`. `borde-2` arranca con `-perder-avisos`. El cliente pide `apunte.txt` a `borde-1`. Se apaga `borde-1`. El `GET` siguiente anota `nodo_caido destino=borde-1` y lo resuelve `borde-2`. `PUT j04.txt` con `borde-1` apagado: el origen anota `nodo_caido destino=borde-1` y `sin_respuesta=borde-1`; `borde-1` no escribe; `borde-2` anota `invalidacion_perdida` y el origen lo pone en `perdido=`. El cliente baja `j04.txt` por `borde-2`. Un segundo `PUT` sube a la versión 2; `borde-2` vuelve a perder el aviso; el `GET` es `hit` de la versión 1. Tras cada resolución hay m=4 `hit`. Hacen falta al menos dos bordes. `cifrado=true` no arranca.
+- Por qué: `TestBordeCaidoPasaAlOtro` y `TestInvalidacionPerdidaYBordeQueNoEsta` cubren el selector y las tres columnas del origen, con nodos falsos o en el mismo proceso. F2-J04 pide procesos separados y evidencia en `logs/`. `-perder-avisos` en `cmd/borde` hace falta porque el interruptor vive en el proceso del borde. La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «Borde apagado e invalidación perdida».
+- Para qué se usa: dejar visto que el lector sigue recibiendo el archivo si un borde no está, y que cada forma de perder el aviso deja su huella. Partir el origen es F2-J05. Las tres pautas son F2-J13.
+- Qué no hace: no espera el TTL para revalidar la copia vieja, no parte el origen, no corre las tres pautas y no arranca el respaldo.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/j04/j04_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestBordeApagadoEInvalidacionPerdida` | Con n=2, 3 y 4 bordes, pide, apaga `borde-1`, vuelve a pedir, publica dos veces y pide otra vez. Tras cada resolución, m=4 `hit`. | El cliente anota el fallo de `borde-1` y resuelve en `borde-2`. El origen deja `sin_respuesta` con `borde-1` y `perdido=borde-2`. `borde-2` anota `invalidacion_perdida`. | Un borde apagado no corta el pedido. Las dos huellas de la invalidación perdida quedan en `logs/`. El tamaño de N no cambia ese camino. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestHaceFaltaDosBordes` | JSON con un solo borde. | `Correr` devuelve error. | No se puede apagar el único borde y resolver en otro. |
+| `TestDireccionSaleDeLaConfiguracion` | `borde-1` escucha un puerto libre, distinto de `8001`. | El log de `borde-1` lleva `direccion=` ese puerto. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/j04 -race -count=1
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/j04 -config fase2/config.json
+```
+
+Qué hace el código que se corrió: `Correr` lee `fase2/config.json` (`origen_http` `127.0.0.1:8000`, bordes `8001`/`8002`/`8003`, `cifrado=false`). Lanza el primario y los tres bordes; `borde-2` lleva `-perder-avisos`. `cliente-1` pide `apunte.txt`: miss por `borde-1`. Se apaga `borde-1`. El cliente pide otra vez: `nodo_caido`, miss por `borde-2`, m=4 hit. `PUT j04.txt` versión 1 y versión 2. Cada `GET` de `j04.txt` pasa por `borde-2` porque `borde-1` sigue apagado. Tras el segundo `PUT`, el `GET` es `hit` de la versión 1. Cada nodo es un proceso. Al terminar, para a los hijos. `contenido/j04.txt` no queda.
+
+Qué comprueba la corrida: `go test ./fase2/j04 -race -count=1` pasa, incluidas n=2, 3 y 4 y m=4. `go test ./fase2/... -race -count=1` pasó en la segunda corrida; la primera falló en `TestArranqueProcesosSeparados` (`borde-3` no llegó a `listo`; no es de F2-J04). La corrida real deja:
+
+```text
+ea0ea5 resultado=miss version=1 fuente=borde-1 bytes=50
+58c09c resultado=miss version=1 fuente=borde-2 bytes=50
+9c96fd resultado=miss version=1 fuente=borde-2 bytes=6
+d36ef4 resultado=hit version=1 fuente=borde-2 bytes=6
+j04 recurso=j04.txt apagado=borde-1 pierde=borde-2 cifrado=false fuente=borde-2
+```
+
+En `logs/cliente-1.log`, `58c09c` anota `solicitud … fuente=borde-1`, `nodo_caido destino=borde-1`, `solicitud … fuente=borde-2` y `respuesta … fuente=borde-2`. En `logs/origen.log`, `6e49bb` y `266860` anotan `nodo_caido destino=borde-1` e `invalidar … bordes=borde-3 perdido=borde-2 sin_respuesta=borde-1`. En `logs/borde-2.log`, `6e49bb` es `invalidacion_perdida recurso=j04.txt version=1` y `266860` es `invalidacion_perdida … version_local=1 version=2`; `d36ef4` es `hit recurso=j04.txt version=1 estado=fresca`. `logs/borde-1.log` termina en el `guarda` de `ea0ea5`: no hay `invalidacion_perdida` ni aviso de `j04.txt`. `borde-3` anota `invalidacion_recibida` y no atiende al cliente.
+
+Por qué ese resultado demuestra F2-J04: con `borde-1` apagado el cliente no se quedó sin archivo: anotó el fallo y `borde-2` entregó `apunte.txt`. El `PUT` con `borde-1` caído dejó en el origen la huella del aviso que no obtuvo respuesta; `borde-1` no escribió nada, porque no recibió el `POST`. El mismo `PUT` llegó a `borde-2`, que no aplicó el aviso, anotó `invalidacion_perdida` y siguió sirviendo la versión 1 cuando el origen ya tenía la 2. Origen, bordes y cliente escribieron cada uno su log. `cifrado=false`. Esta corrida no parte el origen (F2-J05). F2-J04 queda en `[~]` hasta que Samy revise.
+
+## fase2/j05
+
+- Qué es: partición de `borde-1` contra el origen, con procesos separados (F2-J05). Dentro de `STALE_LIMIT` se sirve la copia vencida. Fuera se rechaza.
+- Dónde: `fase2/j05/j05.go`. El ejecutable es `fase2/cmd/j05`. Se prueba con `go test ./fase2/j05`.
+- Qué hace: `Correr` lee la configuración, pone `P20_TTL=3` y `P20_STALE_LIMIT=4`, lanza el primario, un proceso por cada borde y `cliente-1`. Hacen falta al menos dos bordes. `borde-1` pide al origen por un cable TCP y el origen le avisa por otro. Cerrar esos cables deja origen y `borde-1` vivos: el mensaje no pasa. `PUT j05.txt` versión 1, `GET` miss y m=4 `hit`. Se corta. El `GET` con la copia aún fresca es `hit`. `PUT` versión 2: el origen anota `nodo_caido destino=borde-1` y `sin_respuesta=borde-1`; `borde-2` recibe el aviso. A los 4 s, `sirve_obsoleta` de la versión 1, edad 1. A los 5 s más, `borde-1` anota `rechaza causa=supera_limite` edad 6 y `borde-2` entrega la versión 2. Se reparan los cables: `borde-1` revalida, ve otra versión y guarda la 2. `cifrado=true` y `jerarquia=true` no arrancan.
+- Por qué: `TestR07StaleDentroYFuera` cubre el límite con un origen falso en el mismo proceso. F2-J05 pide el corte de comunicación con los dos programas vivos (`docs/fase2/diseno-nativo.md`, sección 7). Matar el origen no es esa partición. `iptables` pide root. Los cables cierran el puerto y el mensaje deja de pasar. El `PUT` durante el corte muestra que el origen sigue publicando y que `borde-1` no se enteró. La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «Partición: servir dentro de STALE_LIMIT y rechazar fuera».
+- Para qué se usa: dejar visto, en `logs/`, las dos ramas del contrato cuando el origen no contesta. Las tres pautas son F2-J13.
+- Qué no hace: no apaga el origen, no aísla a todos los bordes, no corre las tres pautas y no arranca el respaldo.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/j05/j05_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestParticionStaleDentroYFuera` | Con n=2, 3 y 4 bordes, llena `borde-1`, corta el camino, pide dentro y fuera del límite. Tras el miss, el hit fresco y el `sirve_obsoleta` hay m=4 pedidos. | El cliente ve `sirve_obsoleta`. `borde-1` anota `causa=supera_limite`. El rechazo pasa a `borde-2`. | Con origen y borde vivos, la copia se entrega dentro del límite y se rechaza fuera. El tamaño de N no cambia ese camino. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestHaceFaltaDosBordes` | JSON con un solo borde. | `Correr` devuelve error. | No se puede partir el único borde y resolver en otro. |
+| `TestDireccionSaleDeLaConfiguracion` | `borde-1` escucha un puerto libre, distinto de `8001`. | El log de `borde-1` lleva `direccion=` ese puerto. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/j05 -race -count=1
+go test ./fase2/borde -race -count=20 -run 'TestIntermediaColapsaPaqueteUnSoloGet'
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/j05 -config fase2/config.json
+```
+
+Qué hace el código que se corrió: `Correr` lee `fase2/config.json` (`origen_http` `127.0.0.1:8000`, bordes `8001`/`8002`/`8003`, `cifrado=false`). Lanza el primario y los tres bordes. `borde-1` anota `siguiente=` el cable de bajada. `PUT j05.txt` versión 1. `cliente-1` pide: miss por `borde-1`, m=4 hit. Se cierran los cables. Hit fresco. `PUT` versión 2. Espera 4 s: `sirve_obsoleta`. Espera 5 s: `borde-1` rechaza y `borde-2` entrega la versión 2. Se reparan los cables: `borde-1` revalida y guarda la 2. Cada nodo es un proceso. Al terminar, para a los hijos. `contenido/j05.txt` no queda.
+
+Qué comprueba la corrida: `go test ./fase2/j05 -race -count=1` pasa, incluidas n=2, 3 y 4 y m=4. `go test ./fase2/borde -race -count=20 -run 'TestIntermediaColapsaPaqueteUnSoloGet'` pasa. `go test ./fase2/... -race -count=1` pasó después de ese arreglo; las dos corridas anteriores de todo el módulo fallaron en `TestIntermediaColapsaPaqueteUnSoloGet` (el origen se soltaba antes de ver `espera_bajada`). La primera de esas dos también falló en `TestParticionStaleDentroYFuera` n=4 (`PUT` v2 con plazo de 2 s); el cliente HTTP de la corrida usa ahora el plazo de `Correr`. La corrida real deja:
+
+```text
+e0cd6d resultado=miss version=1 fuente=borde-1 bytes=6
+2303db resultado=hit version=1 fuente=borde-1 bytes=6
+4edcd7 resultado=sirve_obsoleta version=1 fuente=borde-1 bytes=6
+01e23c resultado=miss version=2 fuente=borde-2 bytes=6
+f2fb1c resultado=miss version=2 fuente=borde-1 bytes=6
+j05 recurso=j05.txt ttl=3 stale=4 cifrado=false fuente=borde-2
+```
+
+En `logs/borde-1.log`, `2303db` es `hit` con la partición ya cortada. `4edcd7` anota `nodo_caido destino=siguiente`, `origen_no_responde … edad_segundos=1 stale_limit=4` y `sirve_obsoleta … version=1`. `01e23c` anota `origen_no_responde … edad_segundos=6` y `rechaza causa=supera_limite`. `f2fb1c` anota `revalida … version_local=1 version_origen=2 renovo=no bajo_otra=si` y `guarda version=2`. En `logs/origen.log`, `f2ad75` publica la versión 2, anota `nodo_caido destino=borde-1` e `invalidar … bordes=borde-2,borde-3 perdido=- sin_respuesta=borde-1`; `514c6d` responde `version=2` al `GET` de quien publica. En `logs/borde-2.log`, `f2ad75` es `invalidacion_recibida recurso=j05.txt version=2` y `01e23c` es `miss` y `guarda version=2`. En `logs/cliente-1.log`, `01e23c` pide a `borde-1` y después a `borde-2`. `borde-1` no anota `invalidacion_recibida` de la versión 2. La copia no se borra.
+
+Por qué ese resultado demuestra F2-J05: origen y `borde-1` siguieron escuchando (`8000`/`8100` y `8001`). El `PUT` de la versión 2 llegó al origen y no a `borde-1`. Dentro del límite el lector recibió la versión 1, que era la que el borde tenía. Fuera, ese borde rechazó y la copia siguió guardada; `borde-2`, que sí veía al origen, entregó la versión 2. Al volver el camino, el siguiente pedido puso la copia al día. Origen, bordes y cliente escribieron cada uno su log. `cifrado=false`. Esta corrida no cubre las tres pautas (F2-J13). F2-J05 queda en `[~]` hasta que Samy revise.
+
+## fase2/j13
+
+- Qué es: las tres pautas con procesos separados (F2-J13). Un origen, N bordes y M clientes. Varios clientes en un mismo borde, cada uno con su archivo. Varios bordes contra el origen a la vez, cada uno con el suyo.
+- Dónde: `fase2/j13/j13.go`. El ejecutable es `fase2/cmd/j13`. Se prueba con `go test ./fase2/j13`.
+- Qué hace: `Correr` llama a `arranque.Arrancar` (N y M del JSON). Para los clientes en `-esperar`. Cada cliente pide con `-borde` contra la dirección de su borde. Pauta del origen: N clientes, N bordes, N archivos distintos, a la vez. Pauta del borde: `cliente-1` y `cliente-M` van a `borde-1`, archivos distintos, a la vez. Después cada uno de los M clientes hace m=4 `hit`. Comprueba `pedido_id` único, el recurso en el historial de ese id y que no aparezca el archivo de otro. `cifrado=true` y `jerarquia=true` no arrancan. Hacen falta al menos dos bordes, dos clientes y M ≥ N.
+- Por qué: `TestVariosClientesAlaVezCadaUnoElSuyo` y `TestVariosBordesAlaVezCadaUnoElSuyo` cubren las pautas con nodos falsos o en el mismo proceso. F2-J13 pide la corrida real, N=3 y M=4, evidencia en `logs/`. El arranque de F2-J12 deja los clientes en `-esperar`; hay que pararlos para que pidan. `-borde` hace falta porque el selector, sin esa bandera, empieza siempre por el primero de la lista. La decisión está en `docs/fase2/decisiones.md`, entrada del 26 dic «Las tres pautas con N=3 y M=4».
+- Para qué se usa: dejar verdes, antes del congelado, las tres pautas de la entrega. F3-J05 las vuelve a correr sobre el sistema congelado.
+- Qué no hace: no arranca el respaldo, no usa jerarquía, no parte el origen y no cifra.
+
+### Qué comprueban las pruebas
+
+Están en `fase2/j13/j13_test.go`.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestTresPautasProcesosSeparados` | Con n=2, 3 y 4 bordes y m=4 clientes, corre las dos pautas y m=4 hit por cliente. Archivos `j13-1.txt`… distintos. | El origen responde al menos n `GET`. `borde-1` atiende los dos archivos. `cliente-4` habla con `borde-1`. | Las pautas se cumplen con procesos separados. El tamaño de N no cambia ese camino. |
+| `TestCifradoTrueNoCorre` | JSON con `cifrado: true`. | `Correr` devuelve error. | Esta entrega sigue en claro. |
+| `TestHaceFaltaDosClientes` | JSON con un solo cliente. | `Correr` devuelve error. | No hay dos pedidos a la vez al mismo borde. |
+| `TestDireccionSaleDeLaConfiguracion` | `borde-1` escucha un puerto libre, distinto de `8001`. | El log de `borde-1` lleva `direccion=` ese puerto. | La dirección no está escrita en el código: sale del JSON. |
+
+Corrida del 26 dic, desde la raíz, después de `gofmt`:
+
+```text
+go test ./fase2/j13 -race -count=1
+go test ./fase2/... -race -count=1
+go run ./fase2/cmd/j13 -config fase2/config.json
+```
+
+Qué hace el código que se corrió: `Arrancar` lee `fase2/config.json` (3 bordes, 4 clientes, `cifrado=false`). Deja `listo` en origen, tres bordes y cuatro clientes. `PararClientes` deja origen y bordes. `cliente-1` pide `apunte.txt` a `borde-1`, `cliente-2` `apunte-2.txt` a `borde-2`, `cliente-3` `apunte-3.txt` a `borde-3`, a la vez. Después `cliente-1` pide `apunte.txt` y `cliente-4` `apunte-2.txt`, los dos a `borde-1`, a la vez. Luego cada cliente hace 4 `hit`. Cada nodo es un proceso. Al terminar, para a los hijos.
+
+Qué comprueba la corrida: `go test ./fase2/j13 -race -count=1` pasa, incluidas n=2, 3 y 4 y m=4. `go test ./fase2/... -race -count=1` pasa. La primera prueba de J13 falló porque el `pedido_id` se leía de la primera línea del cliente, que es el `listo` del registro; ahora se lee la línea `resultado=`. La corrida real deja:
+
+```text
+0cb0cf resultado=miss version=1 fuente=borde-1 bytes=50
+39f478 resultado=miss version=1 fuente=borde-2 bytes=73
+fd1f83 resultado=miss version=1 fuente=borde-3 bytes=76
+7b563b resultado=hit version=1 fuente=borde-1 bytes=50
+51099b resultado=miss version=1 fuente=borde-1 bytes=73
+j13 n=3 m=4 cifrado=false pauta_origen=0cb0cf,39f478,fd1f83 pauta_borde=7b563b,51099b
+```
+
+En `logs/origen.log`, `0cb0cf` responde `apunte.txt`, `39f478` responde `apunte-2.txt` y `fd1f83` responde `apunte-3.txt`, los tres a las `16:20:35.216`. En `logs/borde-1.log`, `0cb0cf` es miss y guarda de `apunte.txt`; `7b563b` es `hit` de `apunte.txt`; `51099b` es miss, `pide_origen` y guarda de `apunte-2.txt`. El historial de `7b563b` no nombra `apunte-2.txt`. El de `51099b` no nombra `apunte.txt`. `cliente-1` anota `fuente=borde-1`; `cliente-2` `fuente=borde-2`; `cliente-3` `fuente=borde-3`; `cliente-4` `fuente=borde-1`. Los hit siguientes no suman otro `responde` en el origen, salvo el miss de `51099b`.
+
+Por qué ese resultado demuestra F2-J13: hay un origen, N=3 y M=4, leídos del JSON. Los tres bordes pidieron al origen a la vez y cada uno recibió su archivo: el origen anotó tres `responde` con tres `pedido_id` y tres recursos. Dos clientes coincidieron en `borde-1` y cada uno recibió el suyo: uno `hit` de 50 bytes y otro `miss` de 73. Cada cliente abrió el `GET` contra la dirección de su borde. El historial sigue cada pedido por su `pedido_id` y no lo cruza con el archivo de otro. `cifrado=false`. F2-J13 queda en `[~]` hasta que Samy revise.
+
+## fase2/cmd
+
+- Qué es: los ejecutables. Un proceso por nodo, más el arranque que los lanza y las corridas de F2-J01, F2-J02, F2-J03, F2-J04, F2-J05, F2-J10 y F2-J13.
+- Dónde: `fase2/cmd/origen/main.go`, `fase2/cmd/borde/main.go`, `fase2/cmd/cliente/main.go`, `fase2/cmd/arranque/main.go`, `fase2/cmd/linea/main.go`, `fase2/cmd/j01/main.go`, `fase2/cmd/j02/main.go`, `fase2/cmd/j03/main.go`, `fase2/cmd/j04/main.go`, `fase2/cmd/j05/main.go`, `fase2/cmd/j10/main.go`, `fase2/cmd/j13/main.go`. No tienen pruebas propias: `go test ./fase2/cmd/...` imprime `?`. Se comprueba que compilan con `go build`.
+- Qué hace: `cmd/origen` lee `-config` y `-rol`, abre el canal con `transporte.Escuchar` y `protocolo.Servir`, y el puerto `net/http` de quien publica. El respaldo, al arrancar, llama a `PonerseAlDia`. `cmd/borde -nombre borde-1` abre la dirección del lector y el canal de avisos; `-nombre intermedia` abre solo el canal, reconcilia y reenvía avisos; `-perder-avisos` deja el aviso sin aplicar. `cmd/cliente` pide cada recurso de la línea de órdenes y imprime el resultado; con `-esperar` anota `listo` y se queda vivo (F2-J12); con `-borde` ese nombre queda primero en el selector (F2-J13). `cmd/arranque` llama a `fase2/arranque`. `cmd/linea -rol escucha|envia` es un lado de F2-J01. `cmd/j01` lanza los dos. `cmd/j02` llama a `fase2/j02`. `cmd/j03` llama a `fase2/j03`. `cmd/j04` llama a `fase2/j04`. `cmd/j05` llama a `fase2/j05`. `cmd/j10` llama a `fase2/j10`. `cmd/j13` llama a `fase2/j13`.
+- Por qué: la caché no abre sockets. El ejecutable lee la configuración, arma el nodo y escucha. En Docker, `docker/entrada.sh` llama a uno de estos programas.
+- Qué no hace: no decide hit, miss, versión ni `STALE_LIMIT`. Eso vive en los paquetes. No resuelve nombres.
+
+## F2-J06, corrida del 26 dic
+
+Qué hace el código que se recorrió: cada archivo de `fase2/` tiene cabecera; cada función o tipo público dice qué entra, qué sale y qué hace si el otro nodo no contesta. El mapa de esta página nombra cada pieza: transporte, registro, protocolo, config, origen, borde, cliente, arranque, los `cmd` y la imagen de Docker.
+
+Qué comprueba la corrida: `gofmt` y `go test ./fase2/... -race -count=1` desde la raíz. Los paquetes con pruebas imprimen `ok`. Los tres `cmd` imprimen `?` porque no tienen archivo de pruebas.
+
+Por qué el `ok` lo demuestra: un comentario no cambia el comportamiento. Si al completar las cabeceras se hubiera roto un archivo, `gofmt` o `go test` no habrían terminado en `ok`. Esta corrida no sustituye la revisión de Samy ni F2-J13.
+
+## Pruebas del colapso que esperan a quien se une, corrida del 26 dic
+
+Desde la raíz, después de `gofmt -w fase2/borde/borde_test.go`:
+
+```text
+go test ./fase2/borde -race -count=30 -run 'TestVariosClientesAlaVezCadaUnoElSuyo|TestAvisoVersionMenorNoPisaAnotacion|TestColapsaMismoNombreAusente'
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/borde	7.227s
+go test ./fase2/... -race -count=1
+?   	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cmd/arranque	[no test files]
+?   	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cmd/borde	[no test files]
+?   	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cmd/cliente	[no test files]
+?   	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cmd/j01	[no test files]
+?   	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cmd/linea	[no test files]
+?   	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cmd/origen	[no test files]
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/arranque	4.415s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/borde	11.459s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/cliente	3.080s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/config	1.029s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/linea	2.200s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/origen	1.390s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo	2.912s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro	1.022s
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte	1.770s
+go test ./fase2/borde -race -count=3
+ok  	github.com/ChickenLittle02/Distributed_SystemFP/fase2/borde	31.219s
+```
+
+Qué hace el código que se corrió: el mismo `Pedir` y el mismo `enVuelo`. El cambio está en las pruebas. En cada una, el origen se frena en el nombre que se quiere colapsar. El primero pide. Cuando el origen ya recibió ese `GET`, se lanzan los demás y se espera a ver los n−1 `espera_bajada`. Recién entonces se suelta el origen.
+
+Qué comprueban las pruebas: `TestVariosClientesAlaVezCadaUnoElSuyo` corre con n=2, 3 y 4 y m=4. Los n del mismo nombre ausente son `miss`, comparten una bajada y el origen pasa a n+2. `TestColapsaMismoNombreAusente` corre con n=2, 3 y 4: todos `miss` con `hola` y un solo `GET`. `TestAvisoVersionMenorNoPisaAnotacion` corre con n=2, 3 y 4: tras los avisos la anotación sigue en 3; los n de la bajada de versión 2 reciben `miss` con `dos`; el log tiene `no_guarda causa=aviso_en_vuelo`; el origen vio un solo `GET` de esa bajada; el pedido siguiente vuelve a bajar.
+
+Por qué el `ok` lo demuestra: si un pedido tardío llegara después de guardar el nombre ausente, sería `hit` y `comprobarTodosElMismo` fallaría; si la bajada invalidada de versión 2 no se colapsara, el origen vería más de un `GET` de esa bajada; si la anotación bajara a 2, esa versión se guardaría y el pedido siguiente sería `hit`. Antes de este cambio, `pedirJuntos` a veces dejaba a uno fuera de esa ventana: en F2-J01, `c4-2` recibió `hit` de `e.txt`; en 40 corridas, la bajada de versión 2 vio 3 `GET`; en la corrida de todo el módulo de esta sentada, `j3` recibió `hit` de `apunte.txt`. Sigue siendo un origen falso. F2-R19 y F2-R20 siguen en `[~]` hasta que Samy vuelva a revisar.

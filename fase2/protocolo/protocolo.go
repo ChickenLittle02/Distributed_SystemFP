@@ -35,6 +35,9 @@ import (
 )
 
 // Cabeceras del proyecto.
+//
+// Entra: no aplica. Sale: el nombre de cada cabecera HTTP.
+// Si el otro nodo no contesta: no aplica; son solo nombres.
 const (
 	CabPedidoID     = "X-Pedido-Id"
 	CabVersion      = "X-Version"
@@ -45,6 +48,9 @@ const (
 )
 
 // Resultados del contrato (docs/contrato.md).
+//
+// Entra: no aplica. Sale: la palabra de X-Resultado.
+// Si el otro nodo no contesta: no aplica; son solo nombres.
 const (
 	Hit             = "hit"
 	Miss            = "miss"
@@ -54,25 +60,41 @@ const (
 )
 
 // RutaInvalidar es el prefijo de la ruta del aviso de invalidación.
+//
+// Entra: no aplica. Sale: "/_invalidar/".
+// Si el otro nodo no contesta: no aplica.
 const RutaInvalidar = "/_invalidar/"
 
 // MaxCuerpo es el tope de un cuerpo HTTP. 2 GiB cubre el archivo de
 // 1 GB o más de F2-J17. El mensaje entero, con cabeceras, cabe en
 // transporte.MaxMensaje. Un cuerpo más grande no se recorta: Pedir
 // devuelve error. Los bytes no se miran para ver si son texto.
+//
+// Entra: no aplica. Sale: el tope en bytes.
+// Si el otro nodo no contesta: no aplica.
 const MaxCuerpo = 2 << 30
 
 // ErrCuerpoGrande: el cuerpo supera MaxCuerpo. No es un fallo de red.
+//
+// Entra: no aplica. Sale: el error que devuelve LeerCuerpo.
+// Si el otro nodo no contesta: no aplica; este error no es timeout ni nodo_caido.
 var ErrCuerpoGrande = errors.New("el cuerpo supera el tamaño de un envío")
 
 // Respuesta es lo que volvió de un Pedir.
+//
+// Entra: no aplica; la arma Pedir.
+// Sale: estado HTTP, cabeceras y cuerpo.
+// Si el otro nodo no contesta: no hay Respuesta; Pedir devuelve el Fallo.
 type Respuesta struct {
 	Estado    int
 	Cabeceras http.Header
 	Cuerpo    []byte
 }
 
-// NuevoPedidoID devuelve un identificador corto (6 hex) para un pedido.
+// NuevoPedidoID crea un identificador de pedido.
+//
+// Entra: nada. Sale: seis dígitos hexadecimales.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
 func NuevoPedidoID() string {
 	b := make([]byte, 3)
 	_, _ = rand.Read(b)
@@ -189,12 +211,30 @@ func atender(con *transporte.Conexion, h http.Handler) {
 }
 
 // grabadora es un http.ResponseWriter que guarda la respuesta en memoria.
+//
+// Entra: no aplica; la usa Servir.
+// Sale: Header, WriteHeader y Write, que llenan la respuesta.
+// Si el otro nodo no contesta: no aplica; aquí no se envía nada.
 type grabadora struct {
 	cab    http.Header
 	estado int
 	cuerpo bytes.Buffer
 }
 
-func (g *grabadora) Header() http.Header         { return g.cab }
-func (g *grabadora) WriteHeader(estado int)      { g.estado = estado }
+// Header devuelve las cabeceras que el manejador va llenando.
+//
+// Entra: nada. Sale: el mapa de cabeceras.
+// Si el otro nodo no contesta: no aplica.
+func (g *grabadora) Header() http.Header { return g.cab }
+
+// WriteHeader guarda el código de estado.
+//
+// Entra: el estado HTTP. Sale: nada.
+// Si el otro nodo no contesta: no aplica.
+func (g *grabadora) WriteHeader(estado int) { g.estado = estado }
+
+// Write guarda el cuerpo.
+//
+// Entra: los bytes. Sale: cuántos se guardaron.
+// Si el otro nodo no contesta: no aplica; el envío es de Servir.
 func (g *grabadora) Write(p []byte) (int, error) { return g.cuerpo.Write(p) }

@@ -1,3 +1,5 @@
+// Pruebas de Pedir, Servir y LeerCuerpo: ida y vuelta, 304, nodo_caido y
+// cuerpos binarios. Arman un oyente en 127.0.0.1. No levantan origen ni borde.
 package protocolo
 
 import (

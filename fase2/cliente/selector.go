@@ -14,6 +14,11 @@ import (
 )
 
 // Selector es seguro para varias goroutines (varios pedidos del mismo cliente).
+//
+// Entra: no aplica; lo crea NuevoSelector.
+// Sale: Orden, NoRespondio y Respondio.
+// Si el otro nodo no contesta: no llama a nadie; NoRespondio solo recuerda
+// el nombre.
 type Selector struct {
 	bordes  []string
 	evitar  time.Duration
@@ -22,14 +27,21 @@ type Selector struct {
 	evitado map[string]time.Time
 }
 
-// NuevoSelector recibe los nombres de los bordes en orden de preferencia y
-// cuánto se evita un borde que no respondió.
+// NuevoSelector arma el selector.
+//
+// Entra: los nombres de los bordes en orden de preferencia y cuánto se
+// evita un borde que no respondió.
+// Sale: el selector, sin ningún borde castigado.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
 func NuevoSelector(bordes []string, evitar time.Duration) *Selector {
 	return &Selector{bordes: append([]string(nil), bordes...), evitar: evitar, ahora: time.Now, evitado: map[string]time.Time{}}
 }
 
-// Orden devuelve el orden para este pedido: los bordes sin castigo en el
-// orden fijo, luego los castigados.
+// Orden da el orden de este pedido.
+//
+// Entra: nada. Sale: los bordes sin castigo en el orden fijo, luego los
+// castigados. Nunca descarta un borde.
+// Si el otro nodo no contesta: no aplica; el castigo ya lo anotó NoRespondio.
 func (s *Selector) Orden() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -46,6 +58,9 @@ func (s *Selector) Orden() []string {
 }
 
 // NoRespondio manda el borde al final durante el tiempo de evitar.
+//
+// Entra: el nombre del borde. Sale: nada.
+// Si el otro nodo no contesta: esta función es ese camino; no llama a nadie.
 func (s *Selector) NoRespondio(borde string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -53,6 +68,9 @@ func (s *Selector) NoRespondio(borde string) {
 }
 
 // Respondio le devuelve su lugar al borde (aunque haya contestado rechaza).
+//
+// Entra: el nombre del borde. Sale: nada.
+// Si el otro nodo no contesta: no aplica; este borde sí contestó.
 func (s *Selector) Respondio(borde string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

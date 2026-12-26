@@ -1,3 +1,6 @@
+// Pruebas de la configuración: valores por defecto, jerarquía, escucha y
+// variables P20_*. No abren sockets ni leen el JSON de una corrida real
+// más allá de lo que cada prueba escribe.
 package config
 
 import (

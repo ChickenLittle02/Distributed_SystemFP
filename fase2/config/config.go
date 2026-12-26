@@ -28,6 +28,10 @@ import (
 )
 
 // Borde es un nodo borde de la lista estática.
+//
+// Entra: no aplica; lo lee Cargar.
+// Sale: nombre, dirección del lector y canal de avisos.
+// Si el otro nodo no contesta: no aplica; este tipo no llama a nadie.
 type Borde struct {
 	Nombre string `json:"nombre"`
 	// Direccion: donde el lector abre GET /<recurso> (net/http, IP literal).
@@ -39,6 +43,10 @@ type Borde struct {
 // Intermedia es la caché de un paquete. No atiende clientes.
 // Canal: ahí entran el GET de los bordes y el aviso del origen.
 // Siguiente: a quién le pide ella; vacía usa origen_canal.
+//
+// Entra: no aplica; lo lee Cargar.
+// Sale: nombre, canal y siguiente.
+// Si el otro nodo no contesta: no aplica.
 type Intermedia struct {
 	Nombre    string `json:"nombre"`
 	Canal     string `json:"canal"`
@@ -46,6 +54,10 @@ type Intermedia struct {
 }
 
 // Config es la configuración completa.
+//
+// Entra: no aplica; la arma Cargar.
+// Sale: direcciones, lista de bordes, plazos y carpetas.
+// Si el otro nodo no contesta: no aplica; este tipo no llama a nadie.
 type Config struct {
 	OrigenHTTP      string     `json:"origen_http"`               // publicar (PUT/DELETE) y GET, net/http
 	OrigenCanal     string     `json:"origen_canal"`              // canal del origen, por transporte
@@ -77,8 +89,10 @@ type Config struct {
 }
 
 // Cargar lee el JSON, aplica P20_TTL, P20_STALE_LIMIT y P20_CAPACIDAD, y valida.
+//
 // Entra: la ruta del archivo. Sale: la configuración o un error.
 // Capacidad vacía queda en 160 bytes. Expulsión vacía queda en LRU.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
 func Cargar(ruta string) (*Config, error) {
 	b, err := os.ReadFile(ruta)
 	if err != nil {
@@ -117,6 +131,9 @@ func Cargar(ruta string) (*Config, error) {
 
 // Validar comprueba lo mínimo para arrancar. Cifrado sigue en false hasta
 // que las fases 2 y 3 estén verdes (schedule.md).
+//
+// Entra: nada. Sale: nil, o el error que impide arrancar.
+// Si el otro nodo no contesta: no aplica.
 func (c *Config) Validar() error {
 	switch {
 	case c.Cifrado:
@@ -163,6 +180,9 @@ func (c *Config) ParaRespaldo() (*Config, error) {
 }
 
 // Plazo es el timeout de un intento hacia otro nodo.
+//
+// Entra: nada. Sale: timeout_segundos como Duration.
+// Si el otro nodo no contesta: no aplica; el plazo lo usa quien llama.
 func (c *Config) Plazo() time.Duration { return segundos(c.Timeout) }
 
 // DireccionEscucha es la IP y el puerto donde este proceso abre el socket.
@@ -258,15 +278,33 @@ func (c *Config) ParaIntermedia() *Config {
 	return &cp
 }
 
-// ParaTTL, ParaStale, ParaEvitar y ParaTTLAusencia devuelven los tiempos como Duration.
+// ParaTTL devuelve el TTL como Duration.
+//
+// Entra: nada. Sale: ttl_segundos.
+// Si el otro nodo no contesta: no aplica.
 func (c *Config) ParaTTL() time.Duration { return segundos(c.TTL) }
+
+// ParaStale devuelve STALE_LIMIT como Duration. Vacía o ≤0, 60 s.
+//
+// Entra: nada. Sale: el límite.
+// Si el otro nodo no contesta: no aplica.
 func (c *Config) ParaStale() time.Duration {
 	if c.StaleLimit <= 0 {
 		return 60 * time.Second
 	}
 	return segundos(c.StaleLimit)
 }
+
+// ParaEvitar devuelve cuánto se aparta un borde que no contestó.
+//
+// Entra: nada. Sale: evitar_borde_segundos.
+// Si el otro nodo no contesta: no aplica.
 func (c *Config) ParaEvitar() time.Duration { return segundos(c.EvitarBorde) }
+
+// ParaTTLAusencia devuelve cuánto se recuerda un 404. Vacía o ≤0, 10 s.
+//
+// Entra: nada. Sale: ese plazo.
+// Si el otro nodo no contesta: no aplica.
 func (c *Config) ParaTTLAusencia() time.Duration {
 	if c.TTLAusencia <= 0 {
 		return 10 * time.Second

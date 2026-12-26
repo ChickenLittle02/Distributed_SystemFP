@@ -1,3 +1,5 @@
+// Pruebas del historial: formato, archivo del nodo y líneas que no se
+// mezclan. Escriben en una carpeta temporal y apagan la consola.
 package registro
 
 import (

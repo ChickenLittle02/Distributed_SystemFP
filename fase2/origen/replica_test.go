@@ -1,10 +1,10 @@
-package origen
-
 // Pruebas de F2-S22, F2-S23 y F2-S24: el estado sobrevive al proceso, el
 // respaldo no publica, y las líneas del primario llegan al respaldo (en el
 // momento, o después con la puesta al día). Donde el mecanismo atiende a
 // varios, corren con n = 2, 3 y 4 solicitantes y m = 4 pedidos cada uno
 // (decisión del 20 dic «Las pruebas corren con n solicitantes y m pedidos»).
+// No levantan los dos procesos con el JSON de la entrega.
+package origen
 
 import (
 	"fmt"

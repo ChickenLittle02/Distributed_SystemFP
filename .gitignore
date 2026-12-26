@@ -7,3 +7,5 @@ venv/
 .estado.json
 .estado.json.tmp
 /borde
+fase2/bin/
+/linea

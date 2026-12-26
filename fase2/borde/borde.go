@@ -98,6 +98,10 @@ import (
 )
 
 // Entrega es lo que devuelve la caché. No es una respuesta HTTP.
+//
+// Entra: no aplica; la arma Pedir.
+// Sale: resultado, versión y bytes.
+// Si el otro nodo no contesta: Pedir ya decidió sirve_obsoleta o rechaza.
 type Entrega struct {
 	Resultado string
 	Version   int
@@ -139,6 +143,11 @@ func (c *copia) estado(ahora time.Time) string {
 // Borde guarda las copias de un nodo. Sin volumen se pierden al reiniciar.
 // Con volumen, el mapa se lee al arrancar y se vuelve a escribir al cambiar.
 // orden va de la menos usada (frente) a la más usada (final).
+//
+// Entra: no aplica; lo crea Nuevo.
+// Sale: Pedir, Handler, Avisos, Canal y Reconciliar.
+// Si el otro nodo no contesta: Pedir aplica STALE_LIMIT, o pide al
+// respaldo si este nodo está pegado al origen.
 type Borde struct {
 	nombre        string
 	cfg           *config.Config

@@ -1,12 +1,14 @@
 // volumen.go vuelca y carga el mapa de la caché (F2-R24).
 //
-// El volumen no atiende pedidos. En cada guarda, cada expulsión y cada
-// aviso se escribe mapa.json. Al arrancar, Nuevo lo lee a memoria.
-// Reconciliar recorre los nombres contra siguiente, un GET por nombre,
-// un intento, sin X-Version-Local: siguiente manda el archivo y se
-// compara el hash. Si este nodo está pegado al origen y el primario
-// calla, se prueba el respaldo. Si callan, se deja lo cargado y el
-// pase termina.
+// Responsabilidad: escribir mapa.json en cada guarda, expulsión, aviso,
+// hit y marca vencida, y leerlo al arrancar. Reconciliar recorre los
+// nombres contra siguiente, un GET por nombre, un intento, sin
+// X-Version-Local: siguiente manda el archivo y se compara el hash.
+// Si este nodo está pegado al origen y el primario calla, se prueba el
+// respaldo. Si callan, se deja lo cargado y el pase termina.
+//
+// No hace: el volumen no atiende pedidos. La caché que sirve sigue en
+// memoria. Sin volumen, el nodo arranca vacío.
 package borde
 
 import (
@@ -184,7 +186,8 @@ func (b *Borde) volcar() {
 // dice que no está (404). Un 304 no confirma la copia: sin cuerpo no
 // hay hash que comparar. Misma versión y mismo hash: la copia se queda;
 // el vencimiento guardado decide si está fresca. Versión mayor, otro
-// hash o un borrado: se tira. Si este nodo está pegado al origen y el
+// hash o un borrado: se tira.
+// Si el otro nodo no contesta: si este nodo está pegado al origen y el
 // primario calla, pedirArriba prueba el respaldo (F2-R17). Si siguiente
 // calla y no hay respaldo, o si callan los dos: anota timeout o
 // nodo_caido, deja lo que queda y no reintenta. El próximo miss lo

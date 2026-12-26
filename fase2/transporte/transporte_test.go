@@ -1,3 +1,5 @@
+// Pruebas del transporte: un envío y una respuesta, nodo_caido, timeout,
+// corte a medias, IP literal y un mensaje mayor que 16 MiB. No reintentan.
 package transporte_test
 
 import (

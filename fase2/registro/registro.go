@@ -20,12 +20,19 @@ import (
 )
 
 // Dato es un par clave=valor de la línea.
+//
+// Entra: no aplica; lo arma D.
+// Sale: Clave y Valor, en el orden en que se pasan a Registrar.
+// Si el otro nodo no contesta: no aplica; este tipo no habla con nadie.
 type Dato struct {
 	Clave string
 	Valor any
 }
 
 // D arma un Dato: registro.D("recurso", "apunte.txt").
+//
+// Entra: la clave y el valor. Sale: el Dato.
+// Si el otro nodo no contesta: no aplica.
 func D(clave string, valor any) Dato { return Dato{clave, valor} }
 
 var (
@@ -35,8 +42,10 @@ var (
 	consola io.Writer = os.Stdout
 )
 
-// Configurar fija la carpeta del historial. Entra: la ruta (vacía no cambia
-// nada). Sale: nada.
+// Configurar fija la carpeta del historial.
+//
+// Entra: la ruta (vacía no cambia nada). Sale: nada.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
 func Configurar(ruta string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -45,7 +54,10 @@ func Configurar(ruta string) {
 	}
 }
 
-// Consola cambia el destino de la copia en pantalla; nil la apaga.
+// Consola cambia el destino de la copia en pantalla.
+//
+// Entra: el writer, o nil para apagarla. Sale: nada.
+// Si el otro nodo no contesta: no aplica.
 func Consola(w io.Writer) {
 	mu.Lock()
 	defer mu.Unlock()

@@ -26,36 +26,71 @@ import (
 // (F2-R15, F2-J17) y las cabeceras HTTP que lo envuelven. El largo
 // delante del mensaje es uint32, así que el tope cabe en esos 4 bytes.
 // Los bytes no se interpretan: un 0 o un 0xff viajan igual que una letra.
+//
+// Entra: no aplica. Sale: el tope en bytes.
+// Si el otro nodo no contesta: no aplica.
 const MaxMensaje = 2<<30 + 1<<20
 
 // ErrPlazo: el plazo no es un fallo del otro nodo. Hay que dar un plazo mayor que cero.
+//
+// Entra: no aplica. Sale: el error de Marcar o Escuchar.
+// Si el otro nodo no contesta: no aplica; este error ocurre antes de marcar.
 var ErrPlazo = errors.New("el plazo tiene que ser mayor que cero")
 
 // ErrDireccion: no se marcó. La dirección tiene que ser una IP literal y un puerto.
+//
+// Entra: no aplica. Sale: el error de Marcar o Escuchar.
+// Si el otro nodo no contesta: no aplica; no se llegó a marcar.
 var ErrDireccion = errors.New("la dirección tiene que ser una IP literal y un puerto")
 
 // ErrGrande: el mensaje no entra en un envío. No es un fallo de red.
+//
+// Entra: no aplica. Sale: el error de Enviar o Recibir.
+// Si el otro nodo no contesta: no aplica; este error no es timeout ni nodo_caido.
 var ErrGrande = errors.New("el mensaje supera el tamaño de un envío")
 
 // Clase es la etiqueta que el historial ya usa: timeout o nodo_caido.
+//
+// Entra: no aplica. Sale: la palabra del Fallo.
+// Si el otro nodo no contesta: esta clase es esa respuesta.
 type Clase string
 
 const (
-	Timeout   Clase = "timeout"
+	// Timeout: el plazo venció. El otro lado puede estar vivo.
+	//
+	// Entra: no aplica. Sale: "timeout".
+	// Si el otro nodo no contesta a tiempo: esta es la clase.
+	Timeout Clase = "timeout"
+	// NodoCaido: la conexión no abre o se corta.
+	//
+	// Entra: no aplica. Sale: "nodo_caido".
+	// Si el otro nodo no contesta porque no hay conexión: esta es la clase.
 	NodoCaido Clase = "nodo_caido"
 )
 
 // Fallo es un intento que no se completó. No esconde otro intento detrás.
+//
+// Entra: no aplica; lo arma clasificar.
+// Sale: Clase, Destino y el error de debajo.
+// Si el otro nodo no contesta: este es el valor que recibe quien llamó.
 type Fallo struct {
 	Clase   Clase
 	Destino string
 	Err     error
 }
 
+// Error arma el texto del fallo.
+//
+// Entra: nada. Sale: "timeout destino=..." o "nodo_caido destino=...".
+// Si el otro nodo no contesta: este texto es el del fallo.
 func (f *Fallo) Error() string {
 	return string(f.Clase) + " destino=" + f.Destino
 }
 
+// Unwrap devuelve el error de debajo.
+//
+// Entra: nada. Sale: el error original del sistema.
+// Si el otro nodo no contesta: no aplica.
 func (f *Fallo) Unwrap() error { return f.Err }
 
 // Conexion es un TCP ya marcado, o uno aceptado. Una sola goroutine la usa.
@@ -69,6 +104,10 @@ type Conexion struct {
 }
 
 // Oyente espera conexiones en una IP literal. No elige a quién contestar.
+//
+// Entra: no aplica; lo crea Escuchar.
+// Sale: Aceptar, Direccion y Cerrar.
+// Si nadie marca: Aceptar sigue esperando; eso no es el plazo del otro nodo.
 type Oyente struct {
 	l     net.Listener
 	plazo time.Duration
@@ -101,9 +140,12 @@ func Marcar(destino string, plazo time.Duration) (*Conexion, error) {
 	return &Conexion{c: conn, destino: dir}, nil
 }
 
-// Escuchar abre el puerto. Entra: "ip:puerto" literal; el puerto 0 lo elige
-// el sistema. Sale: el oyente. Si el puerto no se puede abrir, el error no
-// es de otro nodo: nadie llegó a contestar.
+// Escuchar abre el puerto.
+//
+// Entra: "ip:puerto" literal; el puerto 0 lo elige el sistema.
+// Sale: el oyente.
+// Si el otro nodo no contesta: no aplica. Si el puerto no se puede abrir,
+// el error no es de otro nodo: nadie llegó a contestar.
 func Escuchar(direccion string, plazo time.Duration) (*Oyente, error) {
 	dir, err := direccionLiteral(direccion)
 	if err != nil {
@@ -120,13 +162,17 @@ func Escuchar(direccion string, plazo time.Duration) (*Oyente, error) {
 }
 
 // Direccion es "ip:puerto" donde este oyente espera.
+//
+// Entra: nada. Sale: esa dirección.
+// Si el otro nodo no contesta: no aplica.
 func (o *Oyente) Direccion() string { return o.l.Addr().String() }
 
 // Aceptar espera a un nodo que marque y le pone el plazo a esa conexión.
 //
 // Entra: nada. Sale: una Conexion para un Enviar o un Recibir.
-// Si nadie marca, sigue esperando hasta Cerrar. Ese espera no es el plazo
-// del otro nodo: el plazo cuenta desde que la conexión se acepta.
+// Si el otro nodo no contesta: si nadie marca, sigue esperando hasta Cerrar.
+// Ese espera no es el plazo del otro nodo: el plazo cuenta desde que la
+// conexión se acepta.
 func (o *Oyente) Aceptar() (*Conexion, error) {
 	conn, err := o.l.Accept()
 	if err != nil {
@@ -137,6 +183,9 @@ func (o *Oyente) Aceptar() (*Conexion, error) {
 }
 
 // Cerrar deja de aceptar. Las conexiones ya aceptadas no se cierran aquí.
+//
+// Entra: nada. Sale: el error de Close, si hubo.
+// Si el otro nodo no contesta: no aplica.
 func (o *Oyente) Cerrar() error { return o.l.Close() }
 
 // Enviar escribe mensaje una vez, con su largo delante.
@@ -175,6 +224,9 @@ func (c *Conexion) Recibir() ([]byte, error) {
 }
 
 // Cerrar termina este intento. No abre otro.
+//
+// Entra: nada. Sale: el error de Close, si hubo.
+// Si el otro nodo no contesta: no aplica; el intento ya terminó.
 func (c *Conexion) Cerrar() error { return c.c.Close() }
 
 func (c *Conexion) escribir(p []byte) error {

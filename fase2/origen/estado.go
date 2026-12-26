@@ -34,6 +34,10 @@ import (
 const archivoEstado = ".estado.json"
 
 // Linea es una línea de la bitácora.
+//
+// Entra: no aplica; la arma apuntar.
+// Sale: seq, recurso, versión, hash y si se borró.
+// Si el otro nodo no contesta: no aplica; este tipo no llama a nadie.
 type Linea struct {
 	Seq     int    `json:"seq"`
 	Recurso string `json:"recurso"`

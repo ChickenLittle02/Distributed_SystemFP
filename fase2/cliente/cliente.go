@@ -1,5 +1,3 @@
-package cliente
-
 // Cliente: quien quiere el archivo (F2-S08).
 //
 // Responsabilidad: crear el pedido_id, pedir GET /<recurso> al borde que diga
@@ -12,6 +10,7 @@ package cliente
 // El GET es un solo intento con plazo, sin proxy y sin redirecciones: se
 // usa un http.Client propio, no el de por defecto, porque este puede seguir
 // un 302 y reutilizar conexiones.
+package cliente
 
 import (
 	"errors"
@@ -27,6 +26,10 @@ import (
 )
 
 // Respuesta es lo que ve quien pidió.
+//
+// Entra: no aplica; la arma Pedir.
+// Sale: resultado, versión, bytes, fuente y pedido_id.
+// Si el otro nodo no contesta: no aplica; el fallo ya quedó en Pedir.
 type Respuesta struct {
 	Resultado string // hit, miss, sirve_obsoleta, rechaza, file_doesnt_exist
 	Version   string // vacío si no hay archivo
@@ -36,6 +39,10 @@ type Respuesta struct {
 }
 
 // Cliente pide archivos. Es seguro para varias goroutines.
+//
+// Entra: no aplica; lo crea Nuevo.
+// Sale: Pedir.
+// Si el otro nodo no contesta: Pedir prueba el siguiente borde.
 type Cliente struct {
 	nombre string
 	bordes map[string]config.Borde
@@ -43,14 +50,32 @@ type Cliente struct {
 	http   *http.Client
 }
 
-// Nuevo crea el cliente. Entra: nombre del nodo (logs/<nombre>.log) y la
-// configuración (lista de bordes, plazo, cuánto evitar un borde caído).
+// Nuevo crea el cliente.
+//
+// Entra: nombre del nodo (logs/<nombre>.log) y la configuración (lista de
+// bordes, plazo, cuánto evitar un borde caído).
+// Sale: el cliente, con su selector y su http.Client propio.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
 func Nuevo(nombre string, cfg *config.Config) *Cliente {
+	return NuevoPrimero(nombre, cfg, "")
+}
+
+// NuevoPrimero crea el cliente con un borde al frente de la lista.
+//
+// Entra: nombre del nodo, la configuración y el borde que se prueba
+// primero. Vacío deja el orden del JSON.
+// Sale: el cliente. Si ese nombre no está en la lista, igual queda
+// primero y el GET de ese nombre falla al pedir.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
+func NuevoPrimero(nombre string, cfg *config.Config, primero string) *Cliente {
 	m := map[string]config.Borde{}
 	nombres := make([]string, 0, len(cfg.Bordes))
 	for _, b := range cfg.Bordes {
 		m[b.Nombre] = b
 		nombres = append(nombres, b.Nombre)
+	}
+	if primero != "" {
+		nombres = ponerPrimero(nombres, primero)
 	}
 	return &Cliente{
 		nombre: nombre,
@@ -58,6 +83,17 @@ func Nuevo(nombre string, cfg *config.Config) *Cliente {
 		sel:    NuevoSelector(nombres, cfg.ParaEvitar()),
 		http:   clienteHTTP(cfg.Plazo()),
 	}
+}
+
+func ponerPrimero(nombres []string, primero string) []string {
+	out := make([]string, 0, len(nombres))
+	out = append(out, primero)
+	for _, n := range nombres {
+		if n != primero {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // clienteHTTP: un intento, con plazo, sin proxy, sin redirección, sin

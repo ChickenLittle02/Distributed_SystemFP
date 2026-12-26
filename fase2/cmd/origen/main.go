@@ -9,6 +9,10 @@
 // entrega cada línea al respaldo. -rol respaldo: respaldo_http (si no está
 // vacía) y respaldo; no publica, recibe las líneas del primario y, al
 // arrancar, le pide las que le faltan (un intento).
+//
+// No hace: no guarda copias de caché, no aplica TTL ni STALE_LIMIT, no
+// resuelve nombres y no reintenta un aviso ni una línea. El respaldo no
+// publica.
 // Uso: go run ./fase2/cmd/origen -config fase2/config.json [-rol respaldo]
 package main
 
@@ -25,6 +29,11 @@ import (
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
 )
 
+// main arranca el origen.
+//
+// Entra: -config y -rol. Sale: el proceso queda escuchando.
+// Si el otro nodo no contesta: el aviso y la réplica anotan el fallo;
+// el origen sigue atendiendo.
 func main() {
 	ruta := flag.String("config", "fase2/config.json", "archivo de configuración")
 	rol := flag.String("rol", origen.RolPrimario, "primario o respaldo")

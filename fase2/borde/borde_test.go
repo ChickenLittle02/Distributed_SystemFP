@@ -1,3 +1,6 @@
+// Pruebas del borde nativo: hit, miss, TTL, LRU, aviso, revalidación,
+// STALE_LIMIT, colapso, volumen, respaldo e intermedia. Corren solas.
+// No levantan cmd/borde ni el origen real: eso es F2-J13.
 package borde
 
 import (
@@ -1220,6 +1223,9 @@ func comprobarHistorial(t *testing.T, log, pedido, recurso string, otros []strin
 // Varios lectores coinciden en el mismo borde. Cada uno recibe el archivo
 // que pidió, también si el de al lado es un miss o si varios piden el mismo.
 // Corre con n=2, 3 y 4 clientes, y cada uno hace m pedidos.
+// Los n del mismo nombre ausente frenan el origen hasta ver los n−1
+// espera_bajada: si un pedido llega después de que el líder guardó, es
+// un hit y no entra en el colapso.
 func TestVariosClientesAlaVezCadaUnoElSuyo(t *testing.T) {
 	for _, n := range nClientes {
 		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
@@ -1309,7 +1315,39 @@ func TestVariosClientesAlaVezCadaUnoElSuyo(t *testing.T) {
 			}
 
 			mismos := pedidosMismoNombre(n, "c4-", mismo)
-			got = pedirJuntos(t, b.url, mismos)
+			entroMismo, soltarMismo := frenarOrigen(t, b, mismo)
+			esperaMismo := make(chan respuestaCliente, n)
+			lanzarMismo := func(p respuestaCliente) {
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/"+p.recurso, p.pedido)
+					esperaMismo <- respuestaCliente{
+						pedido: p.pedido, recurso: p.recurso, estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+			}
+			lanzarMismo(mismos[0])
+			select {
+			case <-entroMismo:
+			case <-time.After(time.Second):
+				t.Fatal("el miss del mismo nombre no llegó al origen")
+			}
+			for i := 1; i < n; i++ {
+				lanzarMismo(mismos[i])
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=%s junto=%s",
+					mismos[i].pedido, mismo, mismos[0].pedido))
+			}
+			soltarMismo()
+			got = make([]respuestaCliente, 0, n)
+			for i := 0; i < n; i++ {
+				select {
+				case r := <-esperaMismo:
+					got = append(got, r)
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido del mismo nombre no terminó")
+				}
+			}
 			comprobarTodosElMismo(t, got, protocolo.Miss, cuerpoArchivo(mismo))
 			if b.orig.cuantos() != n+2 {
 				t.Fatalf("los %d de %s tenían que compartir una bajada: el origen vio %d GET", n, mismo, b.orig.cuantos())
@@ -1387,13 +1425,47 @@ func comprobarColapso(t *testing.T, log, recurso, causa string, pedidos []respue
 }
 
 // Varios clientes piden el mismo nombre ausente. El origen ve un GET.
+// El origen se frena hasta ver los n−1 espera_bajada: si un pedido llega
+// después de que el líder guardó, es un hit y no entra en el colapso.
 func TestColapsaMismoNombreAusente(t *testing.T) {
 	for _, n := range []int{2, 3, 4} {
 		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
 			b := montar(t, time.Second)
 			b.orig.poner("apunte.txt", []byte("hola"), 1)
 			pedidos := pedidosMismoNombre(n, "j", "apunte.txt")
-			got := pedirJuntos(t, b.url, pedidos)
+			entro, soltar := frenarOrigen(t, b, "apunte.txt")
+			espera := make(chan respuestaCliente, n)
+			lanzar := func(p respuestaCliente) {
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/"+p.recurso, p.pedido)
+					espera <- respuestaCliente{
+						pedido: p.pedido, recurso: p.recurso, estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+			}
+			lanzar(pedidos[0])
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("el miss del nombre ausente no llegó al origen")
+			}
+			for i := 1; i < n; i++ {
+				lanzar(pedidos[i])
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=apunte.txt junto=%s",
+					pedidos[i].pedido, pedidos[0].pedido))
+			}
+			soltar()
+			got := make([]respuestaCliente, 0, n)
+			for i := 0; i < n; i++ {
+				select {
+				case r := <-espera:
+					got = append(got, r)
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido del nombre ausente no terminó")
+				}
+			}
 			comprobarTodosElMismo(t, got, protocolo.Miss, "hola")
 			if b.orig.cuantos() != 1 {
 				t.Fatalf("el origen vio %d GET; el colapso deja uno", b.orig.cuantos())
@@ -1700,6 +1772,9 @@ func versionAnotada(b *banco, recurso string) (int, bool) {
 // Dos avisos del mismo nombre: primero versión 3, después versión 2.
 // La anotación se queda en 3. Un aviso sin X-Version tampoco la pisa.
 // Una bajada de versión 2 no queda como hit. Corre con n=2, 3 y 4.
+// Los n de la bajada de versión 2 frenan el origen hasta ver los n−1
+// espera_bajada: la versión 2 no se guarda, así que un pedido que llega
+// después de que esa bajada terminó abre otro GET.
 func TestAvisoVersionMenorNoPisaAnotacion(t *testing.T) {
 	for _, n := range nClientes {
 		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
@@ -1735,7 +1810,40 @@ func TestAvisoVersionMenorNoPisaAnotacion(t *testing.T) {
 			}
 
 			b.orig.poner("apunte.txt", []byte("dos"), 2)
-			got := pedirJuntos(t, b.url, pedidosMismoNombre(n, "v2", "apunte.txt"))
+			pedidos := pedidosMismoNombre(n, "v2", "apunte.txt")
+			entro, soltar := frenarOrigen(t, b, "apunte.txt")
+			espera := make(chan respuestaCliente, n)
+			lanzar := func(p respuestaCliente) {
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/"+p.recurso, p.pedido)
+					espera <- respuestaCliente{
+						pedido: p.pedido, recurso: p.recurso, estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+			}
+			lanzar(pedidos[0])
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la bajada de versión 2 no llegó al origen")
+			}
+			for i := 1; i < n; i++ {
+				lanzar(pedidos[i])
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=apunte.txt junto=%s",
+					pedidos[i].pedido, pedidos[0].pedido))
+			}
+			soltar()
+			got := make([]respuestaCliente, 0, n)
+			for i := 0; i < n; i++ {
+				select {
+				case r := <-espera:
+					got = append(got, r)
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido de la bajada de versión 2 no terminó")
+				}
+			}
 			comprobarTodosElMismo(t, got, protocolo.Miss, "dos")
 			for _, p := range got {
 				if p.eco != p.pedido {
@@ -2717,7 +2825,9 @@ func pedirCadaBorde(t *testing.T, urls []string, recurso, prefijo string) []resp
 
 // n bordes del mismo paquete fallan el mismo nombre. La intermedia
 // colapsa y el origen ve un GET. Cada borde no tiene escrita la
-// dirección del origen. Después cada borde hace m hits.
+// dirección del origen. El origen se frena hasta ver los n−1
+// espera_bajada: si un borde llega después de guardar, es hit y no
+// entra en el colapso. Después cada borde hace m hits.
 func TestIntermediaColapsaPaqueteUnSoloGet(t *testing.T) {
 	for _, n := range nClientes {
 		t.Run(fmt.Sprintf("n=%d", n), func(t *testing.T) {
@@ -2744,6 +2854,15 @@ func TestIntermediaColapsaPaqueteUnSoloGet(t *testing.T) {
 			case <-entro:
 			case <-time.After(2 * time.Second):
 				t.Fatal("el origen no vio la bajada de la intermedia")
+			}
+			if n > 1 {
+				limite := time.Now().Add(2 * time.Second)
+				for strings.Count(j.log(t, "intermedia"), "espera_bajada") < n-1 {
+					if time.Now().After(limite) {
+						t.Fatalf("los otros bordes tenían que esperar la bajada:\n%s", j.log(t, "intermedia"))
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
 			}
 			close(suelta)
 			got := <-hecho

@@ -1,3 +1,5 @@
+// Pruebas del origen HTTP: GET, revalidación, PUT, DELETE, aviso e
+// invalidación perdida. Entran por httptest. No levantan cmd/origen.
 package origen
 
 import (

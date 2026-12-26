@@ -1,3 +1,5 @@
+// Pruebas del selector y del cliente: cambio de borde, timeout, nodo_caido
+// y rechaza. Corren solas, con bordes falsos. No hablan con cmd/borde.
 package cliente
 
 import (

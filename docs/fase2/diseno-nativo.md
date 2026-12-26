@@ -72,7 +72,11 @@ Lo que sí se garantiza es que repetir no corrompe la versión, que es la ficha 
 - el borde no contesta a tiempo: `timeout destino=<borde>`;
 - el borde contesta `202`: lo recibió y no lo aplicó. Es la simulación del aviso perdido (`PerderAvisos`); el borde anota `invalidacion_perdida`.
 
-En los tres casos el borde queda fuera de `bordes=` en la línea `invalidar` del origen. Esa ausencia es la evidencia cuando el mensaje se pierde de verdad, porque entonces el borde no escribe nada. La copia vieja de ese borde sigue la regla de frescura: se sirve como `hit` mientras no venza (entre 30 y 33 s con el azar del TTL), y al vencer el borde revalida con `X-Version-Local`. El origen contesta `200` con la versión nueva y la copia se reemplaza. El sistema converge solo, por el TTL; la invalidación solo lo adelanta. Cota: si el aviso no llegó, una copia vieja se sirve como `hit` como mucho 33 s después de la publicación. Con jerarquía hay un salto más: si el aviso no llega a la intermedia, ella no lo reenvía y su copia vieja dura su propio TTL. En el peor caso la cota se suma entre los dos saltos.
+En los tres casos el borde queda fuera de `bordes=` en la línea `invalidar` del origen. Esa ausencia es la evidencia cuando el mensaje se pierde de verdad, porque entonces el borde no escribe nada.
+
+«Queda en el historial» no quiere decir que el origen vea la caché del otro nodo. El aviso es una llamada con plazo: el origen manda el `POST`, espera y anota lo que volvió por el socket. `200` es «aplicó». `202` es «recibió y no aplicó». Silencio o conexión rechazada es `timeout` o `nodo_caido`, y ese nombre entra en `sin_respuesta=`. El origen no se entera de si la copia quedó marcada por dentro. Tampoco distingue «el `POST` nunca llegó» de «el `POST` llegó, el borde aplicó, y el `200` se perdió al volver»: en ese segundo caso anotaría `sin_respuesta` aunque el borde sí hubiera invalidado. El historial registra la observación de quien llamó. Si el borde está apagado, el origen sí se entera de que su aviso no obtuvo respuesta: es el mismo criterio de «no responde» de la sección 8. Un mensaje que de verdad no llega no produce `invalidacion_perdida` en el borde; esa línea solo la escribe la simulación `PerderAvisos`, porque el interruptor es local. El camino, con palabras propias, está en `docs/fase2/explicaciones.md`, «Invalidación perdida: qué queda en el historial».
+
+La copia vieja de ese borde sigue la regla de frescura: se sirve como `hit` mientras no venza (entre 30 y 33 s con el azar del TTL), y al vencer el borde revalida con `X-Version-Local`. El origen contesta `200` con la versión nueva y la copia se reemplaza. El sistema converge solo, por el TTL; la invalidación solo lo adelanta. Cota: si el aviso no llegó, una copia vieja se sirve como `hit` como mucho 33 s después de la publicación. Con jerarquía hay un salto más: si el aviso no llega a la intermedia, ella no lo reenvía y su copia vieja dura su propio TTL. En el peor caso la cota se suma entre los dos saltos.
 
 **Borde que vuelve.** Hay dos casos, según cómo arranque el borde:
 
@@ -98,16 +102,165 @@ Lo que esta fase garantiza sobre frescura, versiones y `STALE_LIMIT` (`docs/cont
 
 ## 5. Qué estado hay y quién es dueño (F2-R09, Rubén; revisa Samy)
 
-Redacta Rubén. Hechos que esta sección tiene que recoger, ya decididos: el primario es dueño de la versión de referencia; el respaldo guarda una copia de esa tabla y no la cambia (entrada del 21 dic); cada borde y la intermedia son dueños solo de su copia; una copia en una caché no es un acuse durable del origen.
+Cada proceso guarda solo lo suyo. Nadie lee la memoria de otro: lo que un nodo sabe de otro lo pregunta por HTTP, o lo recibe en un aviso. «Dueño» quiere decir quién puede cambiar ese dato. Quien solo lo copia, o solo lo lee, no es dueño.
+
+| Estado | Dónde vive | Quién lo cambia | Quién lo lee |
+| --- | --- | --- | --- |
+| Archivos de `contenido/`, versión, hash, `seq` y bitácora | Primario: memoria y `<contenido>/.estado.json` | Solo el primario: `PUT`, `DELETE`, o un cambio de hash en disco | Bordes, intermedia y respaldo, con `GET` o con la cola de la bitácora |
+| Copia de esa tabla y de esos archivos | Respaldo: su carpeta y su `.estado.json`; `aplicado_hasta` es su `seq` | Solo al aplicar una línea del primario | El nodo pegado al origen, cuando el primario no contestó (F2-R17) |
+| Copias, orden LRU, marcas, avisos vistos y bajadas en curso | Cada borde y la intermedia: memoria; si hay `volumen`, también `mapa.json` | Solo ese nodo | El lector (el borde) o el borde de abajo (la intermedia) |
+| Orden de los bordes y castigo de 10 s | Proceso del cliente | El selector de ese cliente | Ese mismo cliente |
+| Lista de miembros y plazos | `fase2/config.json` | Nadie en caliente: se edita el archivo y se reinicia | Todos los programas, al arrancar |
+| Historial | `logs/<nodo>.log` y la consola de ese proceso | Solo ese nodo, por `registro.Registrar` | Quien lee los logs |
+
+**El primario es dueño de la versión de referencia.** Un recurso es su nombre en `contenido/` (sección 2). La versión es un entero que empieza en 1 y sube con cada `PUT`, cada `DELETE` y cada cambio de hash en disco. Esa tabla, el hash, `seq` y la bitácora se escriben en `.estado.json` en cada cambio y se leen al arrancar (entrada del 21 dic «La versión, el hash y la bitácora del origen viven en `.estado.json`»). Un reinicio no vuelve a numerar desde 1. Quien publica habla solo con el primario: el borde responde `405` y el respaldo `403` (`docs/contrato.md`, «Quién publica»). El origen no guarda copias de caché, no aplica TTL y no aplica `STALE_LIMIT`.
+
+**El respaldo guarda una copia y no la cambia.** Es el mismo programa, con otra carpeta. Aplica las líneas que el primario le entrega, o las que pide con `GET /_bitacora` desde `aplicado_hasta`. No sube versiones por su cuenta. Si un archivo de su disco no coincide con su hash, no lo sirve. Su `GET` puede ir atrasado mientras una línea no le llegó: es F11, declarado (entrada del 21 dic «Un solo escritor: el respaldo no publica»). No se vuelve dueño si el primario calla. Durante el corte se lee; no se publica.
+
+**Cada borde es dueño solo de su copia.** La copia tiene nombre, versión, bytes, hash, vencimiento, marca de invalidada y, si el origen dijo que no está, marca de ausencia sin bytes. El mismo nodo guarda el orden LRU, la versión más alta que trajo un aviso aplicado (`avisos`) y las bajadas en curso (`enVuelo`). Esa versión de la copia es la que el borde vio al bajar o al revalidar. No es la versión de referencia: si el primario ya subió y el aviso no llegó, la copia puede seguir en el número viejo hasta que venza el TTL (sección 4). Otro borde no ve este mapa. La intermedia es el mismo programa: es dueña de sus copias, no atiende lectores y reenvía el aviso a su paquete. El borde de abajo no es dueño de la copia de la intermedia.
+
+**El volumen llena la memoria; no es otra caché.** Sin `volumen`, el borde arranca vacío y el primer pedido de cada archivo es `miss`. Con `volumen`, `mapa.json` guarda la foto de ese mapa. Al arrancar se carga y se reconcilia con `siguiente`. El volumen no atiende pedidos (entrada del 20 dic «El volumen vuelve a llenar la memoria y se reconcilia con `siguiente`»). Cada borde tiene su carpeta `volumen/<nombre>`: tres bordes no pisan el mismo archivo.
+
+**El cliente no es dueño de ninguna copia ni de ninguna versión.** Crea el `pedido_id`, pide el recurso y recibe versión y resultado (`docs/contrato.md`). El selector, que vive en ese proceso, recuerda qué borde no contestó durante `evitar_borde_segundos`. Ese castigo no cambia la lista de miembros (sección 2).
+
+**La configuración y el historial no se comparten en memoria.** Todos leen el mismo JSON al arrancar. Cada nodo escribe solo su `logs/<nodo>.log`. `grep "pedido=<id>" logs/*.log` junta esas líneas; no hay un archivo común.
+
+**Una copia en una caché no es un acuse durable del origen.** Un acuse durable sería esto: el origen anota, en un sitio que sobrevive al reinicio, «este borde ya tiene la versión N», y da la publicación por cerrada solo cuando esa anotación existe. Aquí eso no ocurre. Guardar el archivo en el borde, o en la intermedia, no confirma que el primario lo tenga, ni que esa versión siga siendo la que manda. El origen no lleva esa lista. El aviso sale una vez y puede perderse. El `hit` de una copia fresca termina en el borde: el origen no ve ese pedido. Lo durable del origen es `.estado.json` y los archivos de su carpeta. Lo durable del borde, si hay volumen, es su `mapa.json`, y ese archivo solo habla de sus copias. Cuándo una lectura está completa, y por qué ese guardado no cierra la publicación, lo dice la sección 6.
 
 ## 6. Cuándo una lectura está completa, y por qué guardar en caché no es un acuse durable (F2-R10, Rubén; revisa Samy)
 
-Redacta Rubén.
+**Qué es un acuse durable del origen.** Un acuse es una confirmación: alguien deja dicho «esto ya quedó hecho». Durable quiere decir que esa confirmación queda escrita en un sitio que sobrevive al reinicio de quien la anotó. En este sistema, el acuse durable de una publicación es del primario: el archivo quedó en su `contenido/`, y la versión, el hash y la línea de la bitácora quedaron en `.estado.json`. Quien publica recibe `200` con `X-Version` cuando eso ya ocurrió. Ese `200` es el acuse de la escritura. No dice que algún borde ya tenga el archivo nuevo.
+
+Un acuse durable del origen sobre una caché sería otra frase: el origen guarda, en disco, que el borde-1 ya tiene la versión 5, y trata esa copia como prueba de que la publicación llegó. Este diseño no hace eso. El origen no tiene una tabla de «quién tiene qué copia». Tras el `PUT` o el `DELETE` manda el aviso una vez y anota quién aplicó, quién respondió `202` y quién no contestó. Esa línea `invalidar` es historial, no un acuse durable de las cachés: un borde fuera de `bordes=` puede seguir sirviendo la copia vieja hasta que venza el TTL (sección 4).
+
+**Cuándo una lectura está completa.** Una lectura está completa cuando el lector ya recibió el resultado de ese pedido. El contrato pide tres cosas: `version` si hay archivo, `resultado` y, si hay archivo, los bytes (`docs/contrato.md`). El cliente cierra el pedido con la línea `respuesta`. Un navegador lo cierra cuando el borde le escribe la respuesta HTTP. Hasta ese momento el pedido sigue abierto, aunque el borde ya haya hablado con `siguiente`.
+
+Cada resultado cierra la lectura de un modo distinto:
+
+- **`hit`.** La copia estaba fresca, o el origen acaba de confirmar la misma versión y el TTL volvió a empezar. El borde entrega los bytes que ya tenía. En el `hit` fresco el origen no ve el pedido. La lectura está completa en el borde.
+- **`miss`.** No había una copia usable. El borde bajó el archivo de `siguiente` (o del respaldo, si el primario no contestó) y entrega esos bytes. La lectura está completa cuando el lector los recibió. Guardar la copia (`guarda`) ocurre en ese mismo pedido, y puede no ocurrir: un cuerpo mayor que el tope se entrega con `no_guarda causa=no_cabe`. El lector igual recibió el archivo. Guardar no es lo que completa la lectura.
+- **`sirve_obsoleta`.** Nadie de arriba contestó, hay copia no invalidada y la edad desde el vencimiento cabe en `STALE_LIMIT`. El lector recibe esa copia. La lectura está completa: recibió un archivo. No está completa como «vi la versión que el origen tiene ahora»: el origen no contestó, y esa versión puede ir atrasada. El detalle de esa rama es la sección 7.
+- **`file_doesnt_exist`.** El origen (o el respaldo) contestó que el recurso no está, o el borde todavía recuerda ese `404` en la marca de 10 s. No hay bytes. La lectura está completa: el lector sabe que el archivo no existe.
+- **`rechaza`.** No se entrega el archivo. El cliente llega aquí después de agotar los bordes. La lectura está completa como rechazo, no como entrega.
+
+Si varios clientes esperan la misma bajada, cada uno cierra su propio `pedido_id`. Quien esperó anota `espera_bajada` y recibe la misma entrega. Su lectura no queda completa cuando el primero empezó a bajar: queda completa cuando él recibió el resultado.
+
+**Por qué guardar en caché no es un acuse durable del origen.** Guardar es un hecho local del borde. El origen no se entera de `guarda`, ni de `mapa.json`, ni de un `hit` posterior. Tres pruebas de que no es un acuse:
+
+1. **La publicación no espera a las cachés.** El `PUT` responde cuando el primario ya escribió el archivo y `.estado.json`. `X-Bordes-Avisados` dice quién aplicó el aviso. Un borde que no aplicó no deshace la publicación. El archivo nuevo entra en un borde cuando un lector lo pide, no cuando el origen termina de avisar.
+2. **El origen no guarda quién tiene la copia.** No hay un registro durable de «borde-1 tiene la versión 5». Si lo hubiera, un reinicio del origen podría exigir que esas copias siguieran ahí. No lo exige. Cada borde es dueño solo de su copia (sección 5).
+3. **La copia puede desaparecer sin que el origen cambie.** LRU puede expulsarla. Un reinicio sin volumen la borra. Un aviso la marca. En los tres casos el primario sigue teniendo el archivo y la versión. Si el `guarda` hubiera sido el acuse de la publicación, perder la copia desharía esa publicación. No la deshace.
+
+La intermedia y el colapso no cambian esto. Las dos guardan una copia, o juntan una bajada. Ninguna de las dos escribe en el origen que la versión ya está repartida. Lo durable de una lectura, si hay que buscarlo en algún disco, es el archivo del primario. Lo que el borde guarda sirve para el pedido siguiente de ese mismo borde.
 
 ## 7. Partición, `STALE_LIMIT`, y qué cambia cuando el origen vuelve (F2-R11, Rubén; revisa Samy)
 
-Redacta Rubén, a partir de los doce casos de `Decisiones_Conciliar_Profe.md` y de F2-R06. Con un solo escritor, «durante el corte se lee, no se publica» vale también para el respaldo.
+Esta sección sale de los doce casos de `Decisiones_Conciliar_Profe.md` y de F2-R06. El código de la regla está en `fase2/borde/borde.go` (`aplicarLimite`). El contrato visible sigue en `docs/contrato.md`.
+
+**Qué es una partición.** Una partición es un corte de comunicación. Dos programas siguen encendidos, y un mensaje de uno no llega al otro. El borde puede seguir atendiendo al lector. El origen puede seguir atendiendo a quien publica y a los otros bordes. Lo que se rompe es el camino entre ellos.
+
+No es lo mismo que apagar un proceso. Si se mata el origen, los bordes ven «no contestó». Si se corta el cable y los dos programas siguen vivos, los bordes también ven «no contestó». Desde el borde las dos cosas se parecen: `timeout` o `nodo_caido` (sección 8). El experimento no es el mismo. Matar el proceso demuestra una caída. Cortar el camino, con los dos vivos, demuestra una partición. El capítulo 10 del curso lo dice así, y la carta al profesor lo deja escrito: matar el origen no demuestra el corte de red.
+
+En la fase 1 el corte era una bandera dentro del programa: el borde decidía no llamar (`particion(True)`, `docs/experimento-fase1.md`). En esta fase el corte tiene que ser de comunicación, con los dos programas encendidos. El código no tiene esa bandera. El corte se provoca cerrando el puerto o impidiendo que el mensaje pase.
+
+**Los tipos de corte que usa este diseño.** No hay un solo dibujo. Hay varios, y cada uno cambia lo que el lector puede recibir.
+
+1. **Corte en los dos sentidos, un borde contra el origen.** El borde no puede bajar ni preguntar. El origen no puede avisarle. Los clientes siguen llegando a ese borde. Los otros bordes siguen viendo al origen. Es el caso del enunciado (README §9): el borde guarda la versión 4 y el origen ya va por la 5. Es el escenario F6 de la biblioteca, con el grupo del borde de un lado y el origen del otro.
+2. **Corte en un solo sentido.** Un lado puede enviar y la vuelta no llega, o al revés. Hay dos dibujos. El borde no puede salir hacia el origen, pero el aviso del origen sí entra: si marca la copia, deja de entregarse. O el borde manda la pregunta y la respuesta no vuelve: se acaba el plazo, y para el borde es «no contestó». No hay un canal extra para adivinar si la pregunta llegó. El borde solo lee. La duda fuerte queda en quien publica: si el `PUT` no tiene respuesta, no sabe si el archivo quedó guardado. Repetirlo sube otra versión (sección 3).
+3. **Un borde aislado; los demás siguen viendo al origen.** Es el equivalente de F5 (partición minoritaria) que propone la carta. No hay tres copias del origen votando. El lado chico es ese borde. El lado grande es el origen y los bordes que sí lo ven. El lado chico puede seguir leyendo con lo que ya tiene. No publica y no cambia la versión que manda. El lado grande sigue entregando la versión del origen.
+4. **Ningún borde llega al origen.** Todos los clientes llegan a los bordes. Cada borde usa solo lo que ya guardó. Uno puede tener la versión 4 y otro la 5. No se ponen de acuerdo entre ellos. Dos lectores pueden recibir versiones distintas mientras dura el corte.
+5. **Dos bordes no se ven entre sí.** Los dos sí ven al origen y a sus clientes. El servicio no cambia: los bordes no se piden archivos uno al otro. Cada uno baja de su `siguiente` lo que le falta.
+6. **El cliente no llega a un borde.** El borde puede estar vivo y hasta ver al origen, y este cliente no le llega. O el borde está apagado. El cliente de prueba anota el fallo y prueba otro borde. El navegador no recorre la lista. Esto no es el corte del origen, pero se mezcla con él cuando el borde aislado además rechaza por el límite.
+7. **El origen está apagado, no incomunicado.** Se mata el programa. La regla que ve el borde es la misma, porque «no contestó» no dice si el origen está muerto o cortado. Igual se corren por separado. Cuando el origen vuelve a arrancar, el siguiente pedido pone la copia al día.
+
+Con jerarquía hay un corte más: la intermedia calla y el origen sigue vivo. El borde de abajo no salta al origen. Aplica `STALE_LIMIT` con su copia local, porque no tiene otra dirección (entrada del 17 dic «Caché intermedia»). Con N=3 hay un solo paquete, así que la intermedia es un punto único de fallo. Por eso F2-J13 corre plana.
+
+**Quién manda durante el corte.** El que manda sigue siendo el origen primario. El borde no se vuelve un segundo origen. No guarda publicaciones para mandarlas después. El respaldo tampoco publica: `PUT` y `DELETE` responden `403` siempre, conteste o no el primario (entrada del 21 dic «Un solo escritor: el respaldo no publica»). «Durante el corte se lee, no se publica» vale para el borde y para el respaldo. Si los dos aceptaran escrituras, una partición dejaría dos versiones que mandan. Con un solo escritor hay una sola versión de referencia. Lo que se pierde es publicar mientras el primario está caído o incomunicado. Quien publica tiene que esperar a que el primario vuelva.
+
+**Qué hace el borde antes de aplicar el límite.** `STALE_LIMIT` no es el primer paso. Primero se prueba `siguiente`, un intento. Si este nodo está pegado al origen y el primario no contestó, se prueba el respaldo una vez (F2-R17). Solo si también calla, o si el borde no tiene otra dirección, entra la regla. Un `404` del primario es contestación: el archivo no está, y no se pregunta al respaldo. Una respuesta que sí llegó y no se puede leer (`304` sin `X-Misma=si`, `200` sin versión, otro estado) se anota `respuesta_invalida` y `rechaza`. Eso no es silencio: alguien contestó, y servir la copia vencida mentiría.
+
+**Qué es `STALE_LIMIT`.** Es el tope de tiempo durante el cual una copia ya vencida todavía se puede entregar, si nadie de arriba contestó. En esta entrega vale 60 segundos. El ejemplo del enunciado habla de 10 minutos. Se eligió 60 para poder mostrar, en una corrida corta, una copia servida dentro del límite y otra rechazada por pasarse. Las pruebas pueden acortar el número; la regla no cambia.
+
+La edad se cuenta desde el vencimiento (`expira`), no desde que se guardó. Una copia recién vencida lleva edad 0, no 30. Con TTL de 30 s y azar 0, a los 33 s la copia lleva 3 s obsoleta. El límite es inclusivo: a los 60 s todavía se entrega; a los 61, no. Con el azar del TTL, una copia puede entregarse hasta 93 segundos después de guardada si el origen sigue en silencio (`docs/contrato.md`, «Frescura»). El tiempo es la única medida que el borde puede tomar solo: mientras no habla con el origen no puede saber cuántas versiones va atrasado.
+
+**Las cuatro ramas, cuando nadie de arriba contestó.** El historial deja siempre `origen_no_responde`, con la edad y el límite. Después:
+
+- **Copia fresca.** El borde no llama a `siguiente`. El lector recibe `hit`. El corte no se nota, porque dentro de la frescura el borde no necesita al origen. Publicar en ese mismo momento es otra operación: si quien publica no llega al primario, la publicación falla.
+- **Copia vencida, no invalidada, edad ≤ 60 s.** El lector recibe `sirve_obsoleta`: 200, versión y cuerpo. Recibe la versión que el borde tenía, no la que el origen puede tener ahora. Se acepta ese atraso a cambio de seguir contestando.
+- **Copia vencida y edad > 60 s.** Ese borde rechaza, con `causa=supera_limite`. La copia no se borra. El cliente de prueba pasa al siguiente borde. El navegador se queda con esa respuesta. Rechazar por copia demasiado vieja no es lo mismo que borde apagado.
+- **Copia invalidada.** No se entrega, aunque la edad quepa. El borde ya sabe que esa copia no vale. `STALE_LIMIT` no la habilita.
+- **Sin copia, o marca de ausencia.** `rechaza causa=no_esta`. No hay nada que entregar.
+
+La copia no se borra por el silencio. Solo sale si LRU la elige, o si más tarde el origen dice que el archivo ya no existe. Si varios clientes esperan la misma bajada, todos reciben el mismo `sirve_obsoleta` o el mismo `rechaza`. En el canal, `sirve_obsoleta` sale 200 con cuerpo, no 304: un 304 diría que esa versión está confirmada, y nadie la confirmó. Si la intermedia sirve `sirve_obsoleta`, el borde de abajo la entrega y no la guarda: guardarla renovaría el TTL de una copia que el origen no confirmó.
+
+**Los doce casos, en una tabla.** El texto largo está en `Decisiones_Conciliar_Profe.md`. Aquí queda la decisión de cada uno, ya con el respaldo y la jerarquía de esta fase.
+
+| Caso | Qué pasa | Qué se decide |
+| --- | --- | --- |
+| 1 | Copia fresca y camino cortado | Se entrega `hit`. El corte no se consulta. |
+| 2 | Copia vencida, dentro del límite, corte en los dos sentidos | `sirve_obsoleta`. El lector recibe la versión del borde. |
+| 3 | La copia pasó el límite | Ese borde `rechaza`. La copia sigue guardada. El cliente de prueba prueba otro borde. |
+| 4 | El aviso sí llegó, y después se corta | No se entrega, aunque quepa en 60 s. |
+| 5 | El aviso no llega porque el camino está cortado | Vale la regla de la edad (casos 1, 2 y 3). El atraso se declara; no se tapa. |
+| 6 | Corte en un solo sentido | Para el borde, «no contestó». No se repite la llamada. Quien publica, si no ve respuesta, no sabe si el `PUT` quedó. |
+| 7 | El camino vuelve | El siguiente pedido, si la copia está vencida o marcada, pregunta. No hay lista de escrituras que rehacer. |
+| 8 | Un borde aislado; los demás ven al origen | El lado chico lee con lo que tiene. No publica. El lado grande sigue con la versión del origen. |
+| 9 | El origen está apagado | Misma regla de lectura que el corte. Se corre aparte. Al arrancar, el siguiente pedido pone al día. |
+| 10 | Dos bordes no se ven | No cambia el servicio. |
+| 11 | El cliente no llega a un borde | El cliente de prueba prueba otro. El navegador no recorre la lista. |
+| 12 | Ningún borde llega al origen | Cada borde aplica la regla con su copia. Pueden salir versiones distintas. |
+
+**Qué cambia cuando el origen vuelve.** Se quita el corte. Los procesos no se reinician por eso. El origen no recorre solo a los bordes: el aviso que no pudo salir durante el corte no se reintenta. El borde no empuja el archivo nuevo. Espera al siguiente pedido.
+
+Ese pedido, si la copia está vencida o marcada, pregunta a `siguiente` con `X-Version-Local`. Si es la misma, no viaja el archivo, la copia vuelve a estar fresca y el lector ve `hit`. Si es otra, el borde guarda la nueva y el lector ve `miss`. Si el origen dice que ya no está, el lector ve `file_doesnt_exist` y el borde tira la copia. Si el borde se había reiniciado sin volumen, no tiene copia y simplemente la baja. Con volumen, al arrancar reconcilia con `siguiente`; si `siguiente` calla en ese pase, se deja lo cargado y mandan el TTL y `STALE_LIMIT` (sección 4).
+
+El primario, al volver, carga `.estado.json` y recorre su carpeta. No pide nada a nadie: es el único que escribe. El respaldo, al volver, pide la cola desde `aplicado_hasta`. Pasada la ventana de 2 s, el nodo pegado al origen vuelve a probar el primario; si contesta, el log dice `primario_de_vuelta`. No hay una lista de operaciones que rehacer, porque durante el corte nadie del lado de las cachés aceptó escrituras.
+
+**Qué no promete este trato.** No se promete que el lector vea siempre la última versión. Durante el corte puede recibir una copia atrasada, o un rechazo. Dos bordes pueden entregar versiones distintas. El silencio del origen no se trata como si el archivo se hubiera borrado. No se deja que el borde acepte publicaciones. No se hace que dos bordes escriban el mismo archivo y después mezclen las dos versiones. Matar el origen no se presenta como prueba del corte de red.
 
 ## 8. Cómo se detecta un nodo que no responde (F2-R12, Rubén; revisa Samy)
 
-Redacta Rubén. Lo que ya está en el código de los dos lados: `fase2/transporte` distingue el plazo vencido (`timeout`) de la conexión que no abre o se corta (`nodo_caido`). El origen, el respaldo, el borde y el cliente anotan esa palabra con `destino=`.
+«No responde» se decide en cada llamada. No hay un latido, ni un vigilante que recorra la lista, ni un estado «vivo» o «caído» guardado en la configuración. La lista de miembros no cambia cuando un nodo calla (sección 2). Quien llama espera un rato. Si en ese rato no llega una respuesta usable, anota el fallo y sigue con la regla de ese camino: otro borde, el respaldo, `STALE_LIMIT`, o dejar el aviso en `sin_respuesta`.
+
+**Qué es el plazo.** `timeout_segundos` en `fase2/config.json` vale 2. Es el tiempo máximo de un intento hacia otro nodo. Tiene que ser mayor que cero: un plazo cero esperaría para siempre, y `Marcar` lo rechaza antes de abrir el socket. El plazo cubre el intento entero: marcar, enviar y recibir. No se reinicia a mitad de camino. En el lado que acepta, el plazo de esa conexión empieza cuando `Aceptar` entrega el socket. Un oyente sin clientes puede quedarse esperando: esa espera no es el plazo del otro nodo.
+
+**Las dos palabras.** El historial usa las mismas de la fase 1 (`docs/codigo.md`, `fase1/borde.py` y `fase1/cliente.py`).
+
+- **`timeout`.** El plazo venció. El otro lado puede estar vivo: aceptó la conexión y no contestó a tiempo, o tardó más de lo que el plazo permite. Quien llamó deja de esperar.
+- **`nodo_caido`.** La conexión no abre, o se corta. Nadie escucha en ese puerto, el sistema rechaza el `Dial`, o el otro cierra a medias mientras se lee o se escribe.
+
+Las dos quieren decir «no contestó». Para `STALE_LIMIT` y para el cambio de destino, las dos disparan la misma regla (sección 7). Se distinguen porque el historial tiene que poder decir si el mensaje ni siquiera salió o si salió y la respuesta no volvió. Un corte en un solo sentido (caso 6 de la carta) se ve, desde quien espera, como una de estas dos.
+
+`timeout` y `nodo_caido` no son códigos HTTP. No hubo respuesta: no hay `200` ni `404` que leer (`docs/fase2/codigo.md`, «Códigos HTTP de esta fase»).
+
+**Dónde se clasifica, entre nodos.** Entre borde, intermedia, origen y respaldo, el único que abre el socket es `fase2/transporte` (entrada del 4 dic «`enviar` y `recibir` marcan una sola vez»). `Marcar` hace un `Dial` a una IP literal. `Enviar` escribe el largo y el mensaje una vez. `Recibir` lee exactamente esos bytes. Si el sistema devuelve un plazo vencido, la clase es `timeout`. Cualquier otro fallo de esa conexión es `nodo_caido`. No hay un segundo `Dial`. `protocolo.Pedir` arma el HTTP, lo manda por ese transporte y, si el otro no contesta, devuelve ese mismo `Fallo`. Quien llama lee `Clase` y la anota.
+
+**El cliente no pasa por `transporte`.** El lector habla con el borde por `net/http`, porque un navegador tiene que poder hacerlo. El cliente del sistema usa un `http.Client` propio: plazo, sin proxy, sin redirección y sin keep-alive (entrada del 6 dic «El cliente solo habla con bordes»). Si el error de esa llamada es un plazo vencido, anota `timeout destino=<borde>`. Si la conexión falla de otro modo, anota `nodo_caido destino=<borde>`. Un `302`, o un estado que el contrato no define, también se anota `nodo_caido` con `causa=estado_302` o `causa=estado_<n>`: ese borde no entregó una respuesta usable, y el cliente prueba el siguiente.
+
+**Quién anota, y con qué `destino=`.** Cada nodo escribe solo su log. La palabra va con el nombre o el papel de quien no contestó:
+
+| Quién llama | A quién | Qué anota si no hay respuesta usable |
+| --- | --- | --- |
+| Cliente | un borde | `timeout` o `nodo_caido` `destino=borde-N`. Después prueba el siguiente. El borde que no contestó queda apartado `evitar_borde_segundos`. |
+| Borde o intermedia | `siguiente` | `timeout` o `nodo_caido` `destino=siguiente`. Si está pegado al origen, prueba el respaldo. Si no, entra `STALE_LIMIT`. |
+| Nodo pegado al origen | respaldo | `timeout` o `nodo_caido` `destino=respaldo`. Si también calla, entra `STALE_LIMIT`. |
+| Origen | un borde o la intermedia, al avisar | `timeout` o `nodo_caido` `destino=<nombre>`. Ese nodo queda en `sin_respuesta=` de la línea `invalidar`. No se reintenta el aviso. |
+| Primario | respaldo, al replicar | `timeout` o `nodo_caido` `destino=respaldo`. La línea se queda en la bitácora. La publicación igual responde. |
+| Respaldo | primario, al pedir la bitácora | `pide_bitacora … resultado=timeout` o `resultado=nodo_caido`. Sigue sirviendo lo que tenía. |
+| Intermedia | un borde de su paquete, al reenviar el aviso | `timeout` o `nodo_caido` `destino=<borde>`. |
+
+`grep "pedido=<id>" logs/*.log` junta esas líneas. El `destino=` dice quién no contestó en ese salto.
+
+**Qué sí es una respuesta.** Un `200`, un `304` y un `404` son contestación. El nodo habló. Un `404` no aparta al primario ni dispara `STALE_LIMIT`: el archivo no está. Un `202` del aviso también es contestación: el borde recibió el mensaje y no lo aplicó. Eso es aviso perdido simulado, no un nodo mudo (sección 4).
+
+**Qué se anota como fallo aunque haya llegado un mensaje.** Hay tres casos, y no son silencio de transporte:
+
+- El mensaje llegó y no se pudo leer: el origen, el borde y la intermedia anotan `nodo_caido` con `causa=mensaje_ilegible`.
+- Llegó un estado que ese camino no espera: se anota `nodo_caido` con `causa=estado_<n>`. En el aviso, ese destino no entra en `bordes=`.
+- En el `GET` del borde hacia `siguiente`, una respuesta ilegible (`304` sin `X-Misma=si`, `200` sin versión) se anota `respuesta_invalida` y el lector ve `rechaza`. Eso no entra en `STALE_LIMIT`: alguien contestó (sección 7).
+
+En el failover, un estado del primario que no es `200`, `304` ni `404` también cuenta como «no contestó» para probar el respaldo: el historial deja `nodo_caido destino=siguiente causa=estado_<n>` (F2-R17).
+
+**Qué no hace esta detección.** No dice si el nodo está apagado o solo incomunicado. Desde quien llama, las dos se ven igual. El experimento de partición y el de matar el proceso se corren por separado (sección 7). No cambia la lista de miembros. No reintenta el mismo destino: el transporte no abre otra conexión, y quien llama, si reintenta, cambia de destino (sección 3). No espera para siempre. No usa `http.Get` ni el `Transport` por defecto entre nodos: esos podrían repetir un `GET` y tapar el fallo.
+
+**Qué pasa después, según quién llamó.** El cliente prueba otro borde. El nodo pegado al origen prueba el respaldo una vez y aparta al primario `ventana_primario_segundos`. El borde, si nadie de arriba contestó, aplica `STALE_LIMIT`. El origen deja el aviso en `sin_respuesta=` y el borde que no se enteró se pone al día al revalidar. El respaldo, si el primario no contestó la bitácora, atiende con lo cargado y vuelve a pedir cuando llegue una línea con hueco. En todos esos caminos el fallo ya quedó escrito, con la palabra y el `destino=`.

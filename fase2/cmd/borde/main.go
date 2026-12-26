@@ -15,9 +15,14 @@
 // docker run IMAGEN borde -nombre borde-1 -config ...
 // P20_ESCUCHA=0.0.0.0 abre el puerto en todas las interfaces del
 // contenedor; siguiente y canal siguen siendo IP literales.
+//
+// No hace: no acepta PUT ni DELETE del lector, no salta al origen si la
+// intermedia calla, no resuelve nombres y no habla con el origen desde
+// un borde cuyo siguiente es la intermedia.
 // Uso: go run ./fase2/cmd/borde -config fase2/config.json -nombre borde-1
 //
 //	go run ./fase2/cmd/borde -config fase2/config.json -nombre intermedia
+//	go run ./fase2/cmd/borde -config fase2/config.json -nombre borde-2 -perder-avisos
 package main
 
 import (
@@ -34,9 +39,15 @@ import (
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
 )
 
+// main arranca un borde o la intermedia.
+//
+// Entra: -config, -nombre y -perder-avisos. Sale: el proceso queda escuchando.
+// Si el otro nodo no contesta: lo decide el paquete borde (respaldo o
+// STALE_LIMIT). Este ejecutable solo abre los oyentes.
 func main() {
 	ruta := flag.String("config", "fase2/config.json", "archivo de configuración")
 	nombre := flag.String("nombre", "borde-1", "nombre de este borde en la lista")
+	perder := flag.Bool("perder-avisos", false, "el aviso llega y no se aplica (F2-J04)")
 	flag.Parse()
 	cfg, err := config.Cargar(*ruta)
 	if err != nil {
@@ -47,6 +58,9 @@ func main() {
 		cfgInter := cfg.ParaIntermedia()
 		cfgInter.Volumen = volumenDe(cfg.Volumen, cfg.Intermedia.Nombre)
 		nodo := borde.Nuevo(cfg.Intermedia.Nombre, cfgInter)
+		if *perder {
+			nodo.PerderAvisos(true)
+		}
 		nodo.Reconciliar()
 		nodo.ReenviarAvisosA(cfg.Bordes)
 		canal, err := transporte.Escuchar(config.DireccionEscucha(cfg.Intermedia.Canal), cfg.Plazo())
@@ -77,6 +91,9 @@ func main() {
 	cfgBorde := cfg.ParaBorde()
 	cfgBorde.Volumen = volumenDe(cfg.Volumen, yo.Nombre)
 	nodo := borde.Nuevo(yo.Nombre, cfgBorde)
+	if *perder {
+		nodo.PerderAvisos(true)
+	}
 	nodo.Reconciliar()
 	canal, err := transporte.Escuchar(config.DireccionEscucha(yo.Canal), cfg.Plazo())
 	if err != nil {
@@ -90,7 +107,7 @@ func main() {
 		registro.D("siguiente", cfg.SiguienteDelBorde()),
 		registro.D("respaldo", cfg.Respaldo),
 		registro.D("capacidad", cfg.Capacidad), registro.D("expulsion", cfg.Expulsion),
-		registro.D("volumen", cfgBorde.Volumen))
+		registro.D("volumen", cfgBorde.Volumen), registro.D("pierde_avisos", siNo(*perder)))
 	srv := &http.Server{Addr: httpEscucha, Handler: nodo.Handler()}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Print(err)
@@ -108,4 +125,15 @@ func volumenDe(raiz, nombre string) string {
 		return ""
 	}
 	return filepath.Join(raiz, nombre)
+}
+
+// siNo deja si o no para el historial.
+//
+// Entra: un booleano. Sale: "si" o "no".
+// Si el otro nodo no contesta: no aplica.
+func siNo(v bool) string {
+	if v {
+		return "si"
+	}
+	return "no"
 }
