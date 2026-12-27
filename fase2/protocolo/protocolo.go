@@ -65,6 +65,13 @@ const (
 // Si el otro nodo no contesta: no aplica.
 const RutaInvalidar = "/_invalidar/"
 
+// RecursoIndice es el nombre del recurso que lista los archivos que hay.
+// Lo escribe el origen y nadie puede publicarlo ni borrarlo.
+//
+// Entra: no aplica. Sale: el nombre.
+// Si el otro nodo no contesta: no aplica; es solo un nombre.
+const RecursoIndice = "indice.txt"
+
 // MaxCuerpo es el tope de un cuerpo HTTP. 2 GiB cubre el archivo de
 // 1 GB o más de F2-J17. El mensaje entero, con cabeceras, cabe en
 // transporte.MaxMensaje. Un cuerpo más grande no se recorta: Pedir
@@ -207,6 +214,9 @@ func atender(con *transporte.Conexion, h http.Handler) {
 	if err := resp.Write(&out); err != nil {
 		return
 	}
+	// El manejador puede haber esperado a otro nodo (la intermedia al
+	// origen): el plazo del envío cuenta desde aquí.
+	con.RenovarPlazo()
 	_ = con.Enviar(out.Bytes())
 }
 

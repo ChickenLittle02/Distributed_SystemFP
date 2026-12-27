@@ -56,7 +56,7 @@ type Sistema struct {
 //
 // Entra: la configuración ya cargada y la ruta del JSON (se la pasa a
 // cada hijo en -config).
-// Sale: un origen, la intermedia si jerarquia, un proceso por cada
+// Sale: los directorios si los hay, un origen, la intermedia si jerarquia, un proceso por cada
 // borde de la lista, y M clientes (`cliente-1` … `cliente-M`).
 // Si el otro nodo no contesta: no aplica. Error si M < 1: sin clientes
 // no hay topología de esta entrega.
@@ -64,12 +64,21 @@ func Plan(cfg *config.Config, rutaConfig string) ([]Nodo, error) {
 	if cfg.Clientes < 1 {
 		return nil, fmt.Errorf("clientes tiene que ser al menos 1; la configuración dice %d", cfg.Clientes)
 	}
-	nodos := []Nodo{{
+	var nodos []Nodo
+	for _, d := range cfg.Directorios {
+		nodos = append(nodos, Nodo{
+			Nombre:   d.Nombre,
+			Bin:      "directorio",
+			Args:     []string{"-config", rutaConfig, "-nombre", d.Nombre},
+			Escuchas: []string{d.Canal},
+		})
+	}
+	nodos = append(nodos, Nodo{
 		Nombre:   origen.Nombre,
 		Bin:      "origen",
 		Args:     []string{"-config", rutaConfig, "-rol", origen.RolPrimario},
 		Escuchas: []string{cfg.OrigenHTTP, cfg.OrigenCanal},
-	}}
+	})
 	if cfg.Jerarquia {
 		nodos = append(nodos, Nodo{
 			Nombre:   cfg.Intermedia.Nombre,
@@ -126,16 +135,16 @@ func Raiz(dir string) (string, error) {
 	}
 }
 
-// Compilar deja origen, borde y cliente en binDir.
+// Compilar deja origen, borde, cliente y directorio en binDir.
 //
 // Entra: la raíz del módulo y la carpeta de destino.
-// Sale: los tres binarios, o el error de `go build`.
+// Sale: los cuatro binarios, o el error de `go build`.
 // Si el otro nodo no contesta: no aplica.
 func Compilar(raiz, binDir string) error {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return err
 	}
-	for _, bin := range []string{"origen", "borde", "cliente"} {
+	for _, bin := range []string{"origen", "borde", "cliente", "directorio"} {
 		cmd := exec.Command("go", "build", "-o", filepath.Join(binDir, bin), "./fase2/cmd/"+bin)
 		cmd.Dir = raiz
 		cmd.Stdout = os.Stdout

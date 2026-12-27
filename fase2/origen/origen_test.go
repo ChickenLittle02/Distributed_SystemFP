@@ -82,6 +82,18 @@ func peticion(t *testing.T, metodo, url, cuerpo string, cab map[string]string) (
 	return r, leer(r)
 }
 
+// separarIndice aparta los avisos de indice.txt de los demás.
+func separarIndice(avisos []string) (resto, indice []string) {
+	for _, a := range avisos {
+		if strings.HasPrefix(a, protocolo.RutaInvalidar+protocolo.RecursoIndice+" ") {
+			indice = append(indice, a)
+		} else {
+			resto = append(resto, a)
+		}
+	}
+	return resto, indice
+}
+
 func leer(r *http.Response) string {
 	var sb strings.Builder
 	buf := make([]byte, 4096)
@@ -150,7 +162,12 @@ func TestPutDeleteInvalidanAlosBordes(t *testing.T) {
 		t.Fatalf("tras DELETE, GET: %d", r.StatusCode)
 	}
 	for _, b := range []*bordeFalso{b1, b2} {
-		av := b.recibidos()
+		av, indice := separarIndice(b.recibidos())
+		// El índice avisa al crear (v2; la v1 es el índice vacío del arranque)
+		// y al borrar (v3). El PUT que solo modifica no lo toca.
+		if len(indice) != 2 || indice[0] != "/_invalidar/indice.txt v=2 " || indice[1] != "/_invalidar/indice.txt v=3 " {
+			t.Fatalf("avisos del índice: %q", indice)
+		}
 		if len(av) != 3 || av[0] != "/_invalidar/n.txt v=1 " || av[2] != "/_invalidar/n.txt v=3 "+protocolo.FileDoesntExist {
 			t.Fatalf("avisos: %q", av)
 		}

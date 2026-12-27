@@ -153,6 +153,7 @@ func (o *Origen) escanear() {
 	for _, n := range lista {
 		o.leer(n)
 	}
+	o.actualizarIndice()
 }
 
 // lineasDesde devuelve las líneas con seq mayor que desde. Quien llama

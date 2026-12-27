@@ -459,6 +459,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 
 ### 2026-12-22 — El nodo pegado al origen pide al respaldo si el primario no contesta
 
+- Revisión del 26 dic: el `404` del respaldo ya no se acepta siempre (entrada «Un 404 del respaldo cuenta según su versión»).
 - Decisión: el nodo cuyo `siguiente` es el primario y que tiene `respaldo` escrita hace el `GET` a `siguiente`, un intento. Si el primario contesta `200`, `304` o `404`, esa es la respuesta: no se llama al respaldo, y un `404` no aparta. Si el intento es `timeout` o `nodo_caido`, o si el estado no es una de esas tres contestaciones, se anota el fallo con `destino=siguiente`, se aparta al primario durante `ventana_primario_segundos` (2 s, igual que el plazo si la clave viene vacía) y se hace un `GET` al respaldo, un intento y otro destino. El transporte no reintenta. Mientras la ventana vive, los pedidos van al respaldo y se anota `primario_apartado`, sin pagar el plazo del primario. Pasada la ventana, el siguiente `GET` prueba el primario; si contesta, se anota `primario_de_vuelta`. Si el respaldo contesta, se sigue como con el primario: guarda, revalida o `file_doesnt_exist`. Si tampoco contesta, hoy es `rechaza`; servir la copia vencida es F2-R06. Una copia invalidada no se revalida contra ninguno de los dos: el `GET` va sin `X-Version-Local`. Un borde cuyo `siguiente` es la intermedia no lee `respaldo`, aunque la clave esté escrita. `Reconciliar` usa el mismo camino: si el primario calla, pregunta al respaldo. El reloj de la ventana es el del borde, el mismo que mueve el TTL.
 - Alternativas consideradas: reintentar el mismo primario; pagar el plazo en cada pedido de la ráfaga; una ventana de 10 s, la de `evitar_borde_segundos`; que el borde detrás de la intermedia también lea `respaldo`; tratar un `404` como caída y preguntar al respaldo; repartir lecturas con el primario vivo.
 - Por qué esta: es F2-R17, y cierra el failover de lecturas de las entradas del 17 dic «Respaldo: ventana de un plazo y bitácora» y del 21 dic «Un solo escritor: el respaldo no publica». Un `404` es contestación: el archivo no está; preguntar al respaldo podría devolver una versión atrasada (F11) cuando el primario ya dijo que no existe. Un intento por destino deja el fallo visible: el transporte no esconde un segundo `Dial`. La ventana de 2 s cubre a los cuatro clientes juntos y el pedido siguiente comprueba si el primario volvió; 10 s seguirían mandando al respaldo con el primario ya sano. El borde detrás de la intermedia no puede conocer el origen: si la intermedia calla, no hay otra dirección. El respaldo sirve lecturas con el mismo contrato (`200`, `304`, `404`), así que `traer` no distingue quién contestó salvo por el `destino` del historial. El plazo y la ventana son dos claves aunque hoy valgan lo mismo: el plazo mide la espera de un `GET`; la ventana mide cuánto queda apartado el primario. Si la ventana saliera de `timeout_segundos`, subir el plazo para la corrida de 1 GB (F2-J17) apartaría al primario ese mismo rato, y bajar la ventana obligaría a bajar el plazo. Si la clave falta, el campo queda en 0; `Cargar` copia el plazo para que un JSON viejo no arranque con ventana 0, que vencería en el mismo instante y haría pagar el plazo en cada pedido de la ráfaga.
@@ -615,3 +616,76 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: `fase2/j13/j13.go` (`Correr`), `fase2/cmd/j13/main.go`, `fase2/arranque/arranque.go` (`PararClientes`), `fase2/cliente/cliente.go` (`NuevoPrimero`), `fase2/cmd/cliente/main.go` (`-borde`). El mapa y la corrida del 26 dic están en `docs/fase2/codigo.md`, sección `fase2/j13`. El camino, con palabras propias, está en `docs/fase2/explicaciones.md`, «Las tres pautas con N=3 y M=4 (F2-J13)».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+
+### 2026-12-26 — Cada nivel espera más que el de abajo
+
+- Decisión: `timeout_segundos` (T) sigue siendo un intento hacia otro nodo. Quien llama a un nodo que a su vez puede esperar a otro le da lo que ese nodo gasta más T/4. El nodo pegado al origen gasta E = T, o 2T con respaldo. El borde espera a la intermedia E + T/4; el cliente espera al borde E + T/4, o E + T/2 con intermedia; el origen espera el aviso de la intermedia T + T/4. Quien atiende renueva el plazo de la conexión antes de responder.
+- Alternativas consideradas: una clave `timeout_cliente_segundos` en el JSON; bajar T a 1 s; entregar la copia vencida al instante y revalidar detrás.
+- Por qué esta: con el origen colgado, el cliente y el borde esperaban los mismos 2 s, y el cliente se iba antes de recibir `sirve_obsoleta`: tres bordes, 6 s y `rechaza`, con tres copias que se podían entregar. Una clave suelta deja escribir una combinación que repite el fallo. Bajar T en todos no cambia la carrera. Entregar vencido al instante cambia el contrato.
+- Qué no resuelve: el cliente tarda más en dejar un borde colgado (2,5 s, 4,5 s con respaldo). Un `304` que llega cuando la copia ya no sirve obliga a una segunda bajada, y esas dos esperas juntas pueden pasar del plazo del cliente.
+- Dónde está en el código: `fase2/config/config.go` (`PlazoArriba`, `PlazoCliente`, `PlazoAviso`), `fase2/cliente/cliente.go`, `fase2/borde/borde.go` (`pedirArriba`), `fase2/origen/origen.go` (`invalidar`), `fase2/transporte/transporte.go` (`RenovarPlazo`), `fase2/protocolo/protocolo.go`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-26 — Un 404 del respaldo cuenta según su versión
+
+- Decisión: el `404` de un archivo borrado lleva `X-Version` con la versión del borrado. Para el nodo pegado al origen, un `404` del respaldo es un borrado solo si trae versión y no es menor que la mayor que ese nodo conoce, por su copia o por un aviso. Si no, anota `respaldo_no_confirma` y aplica `STALE_LIMIT`. `Reconciliar` usa la misma regla, también con un `200` del respaldo de versión menor. Un `404` del primario sigue siendo definitivo.
+- Alternativas consideradas: creer cualquier `404` del respaldo, como hasta hoy; no creer ninguno; que el respaldo no atienda lecturas hasta ponerse al día.
+- Por qué esta: un respaldo que arranca con el primario muerto está vacío, y su `404` borraba la única copia buena. No creer ninguno haría reaparecer un archivo borrado de verdad. Un respaldo que nunca pudo hablar con el primario no sabe si está al día.
+- Qué no resuelve: si el borde no tiene copia ni aviso, y el respaldo atrasado trae la versión de un borrado anterior a que el archivo se volviera a crear, ese `404` se acepta. Un `200` atrasado del respaldo en un `GET` normal se sigue entregando (declarado el 21 dic).
+- Dónde está en el código: `fase2/origen/origen.go` (`GET`), `fase2/borde/borde.go` (`noExiste`, `versionConocida`), `fase2/borde/volumen.go` (`Reconciliar`).
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-26 — Un 404 que un aviso adelantó no borra nada
+
+- Decisión: `noExiste` comprueba que su bajada siga en `enVuelo`. Si un aviso la sacó, ese lector recibe `file_doesnt_exist`, y ni se borra la copia ni se deja marca de ausencia.
+- Alternativas consideradas: comparar la versión del `404` con la de la copia.
+- Por qué esta: el aviso saca de `enVuelo` la bajada que adelantó, así que el dato ya está. Comparar versiones no cubre el caso en que LRU sacó la copia nueva: quedaría una marca de ausencia de 10 s sobre un archivo que existe.
+- Qué no resuelve: si el aviso se perdió, el `404` viejo se acepta y la marca dura 10 s.
+- Dónde está en el código: `fase2/borde/borde.go` (`traer`, `noExiste`).
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-26 — Directorio propio de nodos vivos
+
+- Decisión: con `directorios` en la configuración, cada nodo se anuncia en varios directorios nuestros y busca ahí a los demás por nombre o por rol. Latido cada 2 s, concesión de 6 s, encarnación igual al instante de arranque. Los directorios no se hablan entre sí: el nodo late en todos y une las respuestas. Un directorio recién arrancado avisa que su foto es incompleta, y con ella se suma y no se quita. Del primario, el respaldo y la intermedia se recuerda la última dirección. Sin `directorios`, sigue la lista estática. Es una revisión de «Lista estática de IP literales» de la tabla nativa, y no de `Marcar`: el transporte sigue marcando una IP literal una vez.
+- Alternativas consideradas: seguir con la lista estática; los nombres de contenedor de Docker; un solo directorio; tres con consenso; broadcast o multicast; gossip.
+- Por qué esta: con IP fijas, un nodo que cambia de dirección corta la comunicación, y un borde nuevo obliga a editar el JSON y reiniciar (lo señaló Rubén). El DNS de Docker haría el descubrimiento por nosotros, y la metodología no lo permite si el código no lo maneja. Un directorio solo es un punto único de fallo; tres aguantan dos caídas. El consenso no hace falta: cada nodo escribe solo su entrada y la tabla se rehace en un latido. El broadcast no cruza el router, y las dos ciudades son dos redes. La concesión, la renovación y la encarnación son las de la conferencia 8 del curso.
+- Qué no resuelve: caído e incomunicado se ven igual. Un borde que no llega a ningún directorio, pero sí a sus lectores, deja de recibir avisos y puede servir una versión vieja hasta que venza su TTL (33 s), como con un aviso perdido. Lo mismo un borde nuevo en los 2 s que tarda el origen en verlo. Dos nodos con relojes distintos y el mismo nombre: gana el del reloj adelantado mientras viva. Cualquiera en la red puede anunciarse: el canal está en claro. No levanta nodos y no elige primario. El DNS (F2-S19) está en la entrada siguiente.
+- Dónde está en el código: `fase2/directorio`, `fase2/miembros`, `fase2/cmd/directorio`, `fase2/config/config.go`, y `SeguirMiembros` o `SeguirBordes` en `origen`, `borde` y `cliente`.
+- Nota del repaso, mismo día: el nodo al que un directorio le contesta `409` anota `latido_rechazado` en su propio historial y sigue atendiendo; no se apaga solo. Si el reloj de una máquina retrocede entre dos arranques, el proceso nuevo trae una encarnación menor y es rechazado hasta que vence la entrada vieja, 6 s como mucho; después entra. Un nodo con dos interfaces anuncia para el lector y para el canal la misma IP, la que usa hacia el directorio. La jerarquía con directorios se corrió con procesos: el origen avisa solo a la intermedia y ella a los bordes vivos.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-26 — El DNS vive en el directorio y da varias IP
+
+- Decisión: cada directorio contesta `cdn.ejemplo.com` por UDP con los bordes de su tabla viva. Da todas las IP, primero las de la red de quien pregunta, con TTL de 1 s. El mensaje se escribe a mano en `fase2/dns`. `cliente -dns` conoce solo el nombre y los servidores DNS, y prueba las IP en el orden que llegan.
+- Cambio sobre el tablero: F2-S19 pide una sola IP y que la respuesta siguiente dé otra si ese borde no responde. Aquí van todas. Si el borde muere, el lector tiene a dónde ir sin esperar los 7 s que puede tardar el retiro. La primera sigue siendo la de su red. Lo tiene que aceptar Rubén.
+- Alternativas consideradas: una sola IP; un proceso DNS aparte; `net.Resolver` o una biblioteca DNS; el DNS de Docker; mirar la salud del borde en cada pregunta.
+- Por qué esta: la lista viva ya está en el directorio, así que otro proceso tendría que pedirla y sería una pieza más que puede fallar. Tres directorios son tres servidores DNS. `net.Resolver` reintenta y puede reordenar las IP por su cuenta, y la elección del borde tiene que verse en nuestro código. El DNS de Docker haría el descubrimiento por nosotros. Mirar la salud en cada pregunta haría esperar al lector.
+- Qué no resuelve: un registro A no lleva puerto, así que los bordes que se dan por DNS atienden todos en `puerto_lector`. En una sola máquina con un puerto por borde sale uno solo. Un navegador puede no respetar el orden ni el TTL. Quien pregunta a través de otro servidor DNS llega con la IP de ese servidor, no con la suya. Un directorio recién arrancado puede dar menos bordes de los que hay, y si no tiene ninguno contesta `SERVFAIL`. Un directorio aislado da `SERVFAIL` cuando vencen las concesiones, y quien pregunta prueba otro. Va en claro y sin autenticar.
+- Dónde está en el código: `fase2/dns`, `fase2/transporte/udp.go`, `fase2/cmd/directorio`, `fase2/cmd/cliente` (`-dns`), `fase2/config/config.go`.
+- Nota del repaso, mismo día: `cliente -dns` no arranca si ningún directorio de la configuración trae `dns`, y lo dice.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-26 — La lista de archivos es un recurso, `indice.txt`
+
+- Decisión: el origen primario mantiene `contenido/indice.txt` con los nombres que existen, ordenados y uno por línea, y lo sirve como cualquier archivo. Su versión sube solo cuando cambia el conjunto de nombres. El nombre queda reservado: `PUT` y `DELETE` dan `400`. El respaldo lo recibe por la bitácora.
+- Alternativas consideradas: una ruta especial `GET /_catalogo` que el borde reenvía sin guardar; generar la lista en memoria en cada `GET`; nombre y versión en cada línea; que la lista la dé el directorio.
+- Por qué esta: un recurso normal hereda sin código nuevo lo que ya está probado: `hit`, aviso, respaldo y copia vieja si el origen calla. La ruta especial obligaba a tocar el borde y dejaba al lector sin lista justo cuando cae el origen. Un archivo real en disco hace que la réplica y la puesta al día lo traten como a los demás. Con la versión en cada línea, cada `PUT` invalidaría la lista en todos los bordes. El directorio sabe de nodos, no de archivos.
+- Qué no resuelve: crear o borrar manda dos avisos, y con un borde callado tarda hasta un plazo más. Un archivo copiado a mano entra al reiniciar el primario. Nadie puede publicar un archivo propio llamado `indice.txt`. La lista no dice versiones ni tamaños. Con miles de archivos, cada alta reescribe y reenvía la lista entera.
+- Dónde está en el código: `fase2/origen/indice.go`, `origen.put`, `origen.delete`, `origen.servir`, `estado.go` (`escanear`), `protocolo.RecursoIndice`, `cmd/cliente -listar`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-26 — Demo con fallos: guion automático
+
+- Decisión: `fase2/cmd/demo` levanta la red completa con directorios, hace de lector por DNS y de quien publica, mata y revive un borde, el primario y dos directorios en orden fijo, y falla si una sola vuelta del lector se queda sin respuesta.
+- Alternativas consideradas: un cliente en bucle y matar procesos a mano; ampliar `fase2/arranque` para matar nodos por nombre; correrla sobre `fase2/config.json`.
+- Por qué esta: es repetible y deja una tabla de esperado y salido que sirve de evidencia. `arranque` guarda los procesos sin nombre y no era nuestro cambiarlo. La configuración se genera porque los bordes necesitan una IP cada uno y el mismo puerto, y la IP de la red local cambia de máquina en máquina.
+- Qué no resuelve: no corre en Docker ni prueba la jerarquía. Con dos IP locales usa dos bordes. El lector es un cliente nuestro, no un navegador (F2-S20).
+- Dónde está en el código: `fase2/demo/demo.go`, `fase2/cmd/demo/main.go`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)

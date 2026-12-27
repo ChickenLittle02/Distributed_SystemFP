@@ -35,7 +35,7 @@ El historial no guarda el contenido. La línea `respuesta` del cliente lleva la 
 - `miss`: no había una copia que se pudiera usar, el contenido se obtuvo del origen y se entrega ese archivo.
 - `sirve_obsoleta`: el origen no contesta, en un borde alcanzable hay una copia que no fue invalidada y su edad es menor o igual que `STALE_LIMIT`. Se entrega esa copia.
 - `rechaza`: no se entrega el archivo. Los casos están abajo.
-- `file_doesnt_exist`: el origen contestó y el recurso no existe. No se entrega el archivo. El borde borra en ese momento la copia de ese nombre. En la fase 2 el borde recuerda ese `404` durante `ttl_ausencia_segundos` (10 s): mientras dura, el mismo resultado sale de esa marca sin volver a preguntar, y un `PUT` o un `DELETE` del origen la borra (`docs/fase2/decisiones.md`, entrada del 17 dic «Aviso en vuelo y marca de ausencia de 10 segundos»).
+- `file_doesnt_exist`: el origen contestó y el recurso no existe. No se entrega el archivo. El borde borra en ese momento la copia de ese nombre. En la fase 2 el borde recuerda ese `404` durante `ttl_ausencia_segundos` (10 s): mientras dura, el mismo resultado sale de esa marca sin volver a preguntar, y un `PUT` o un `DELETE` del origen la borra (`docs/fase2/decisiones.md`, entrada del 17 dic «Aviso en vuelo y marca de ausencia de 10 segundos»). Desde el 26 dic, un `404` del respaldo solo cuenta como borrado si trae la versión del borrado y esa versión no es menor que la que el borde conoce. Si no, el borde trata al respaldo como si no hubiera contestado: `sirve_obsoleta` si la copia cabe en `STALE_LIMIT`, y `rechaza` si no hay copia (`docs/fase2/decisiones.md`, entrada del 26 dic «Un 404 del respaldo cuenta según su versión»).
 
 ## Cuándo el cliente ve `rechaza`
 
@@ -72,3 +72,9 @@ Si el origen sigue en silencio, la copia no se borra. Solo sale del borde si la 
 ## Quién publica (fase 2)
 
 Publicar (`PUT` o `DELETE`) solo se acepta en el origen primario. El borde responde `405`. El respaldo responde `403` con `X-Resultado: rechaza`, conteste o no el primario: si el primario no está, publicar falla y se reintenta cuando vuelva. El respaldo sí atiende lecturas con el mismo contrato que el primario. Mientras la última publicación no le llegó, puede dar la versión anterior (`docs/fase2/decisiones.md`, entrada del 21 dic «Un solo escritor: el respaldo no publica»).
+
+## Lista de archivos (fase 2, 26 dic)
+
+`GET /indice.txt` devuelve los nombres de los archivos que existen, ordenados y uno por línea. Es un recurso más: lleva `X-Version` y `X-Resultado`, pasa por la caché y se invalida como cualquier otro. Su versión sube cuando se crea o se borra un archivo, no cuando se modifica. Sin archivos existe igual y está vacío.
+
+`indice.txt` es un nombre reservado: `PUT` y `DELETE` responden `400`. Lo escribe solo el origen primario.

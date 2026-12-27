@@ -111,7 +111,11 @@ func (o *origenFalso) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		<-espera
 	}
 	if !ok {
+		// Como el origen de verdad: el 404 de un borrado conocido trae versión.
 		w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
+		if version > 0 {
+			w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}

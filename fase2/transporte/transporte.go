@@ -101,6 +101,7 @@ func (f *Fallo) Unwrap() error { return f.Err }
 type Conexion struct {
 	c       net.Conn
 	destino string
+	plazo   time.Duration
 }
 
 // Oyente espera conexiones en una IP literal. No elige a quién contestar.
@@ -137,7 +138,7 @@ func Marcar(destino string, plazo time.Duration) (*Conexion, error) {
 		return nil, clasificar(dir, err)
 	}
 	_ = conn.SetDeadline(limite)
-	return &Conexion{c: conn, destino: dir}, nil
+	return &Conexion{c: conn, destino: dir, plazo: plazo}, nil
 }
 
 // Escuchar abre el puerto.
@@ -161,6 +162,26 @@ func Escuchar(direccion string, plazo time.Duration) (*Oyente, error) {
 	return &Oyente{l: l, plazo: plazo}, nil
 }
 
+// IPLocalHacia dice con qué IP sale este nodo hacia destino. La usa un
+// proceso que escucha en 0.0.0.0 para anunciar una dirección que otros
+// puedan marcar. Abre un UDP y lo cierra: elegir la ruta no manda nada.
+//
+// Entra: "ip:puerto" literal. Sale: la IP local.
+// Si el otro nodo no contesta: no se entera; el error es que no hay ruta.
+func IPLocalHacia(destino string) (string, error) {
+	dir, err := direccionLiteral(destino)
+	if err != nil {
+		return "", err
+	}
+	c, err := net.Dial("udp", dir)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	ip, _, err := net.SplitHostPort(c.LocalAddr().String())
+	return ip, err
+}
+
 // Direccion es "ip:puerto" donde este oyente espera.
 //
 // Entra: nada. Sale: esa dirección.
@@ -179,8 +200,16 @@ func (o *Oyente) Aceptar() (*Conexion, error) {
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Now().Add(o.plazo))
-	return &Conexion{c: conn, destino: conn.RemoteAddr().String()}, nil
+	return &Conexion{c: conn, destino: conn.RemoteAddr().String(), plazo: o.plazo}, nil
 }
+
+// RenovarPlazo vuelve a contar el plazo desde ahora. Lo usa quien atiende,
+// justo antes de responder: lo que tardó en decidir no se le quita al
+// envío. No abre otra conexión ni repite nada.
+//
+// Entra: nada. Sale: nada.
+// Si el otro nodo no contesta: el Enviar siguiente da el fallo.
+func (c *Conexion) RenovarPlazo() { _ = c.c.SetDeadline(time.Now().Add(c.plazo)) }
 
 // Cerrar deja de aceptar. Las conexiones ya aceptadas no se cierran aquí.
 //

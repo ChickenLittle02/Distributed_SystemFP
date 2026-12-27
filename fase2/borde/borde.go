@@ -163,6 +163,8 @@ type Borde struct {
 	avisos        map[string]avisoVisto
 	azar          func(n int) int // 0..n-1; nil usa math/rand
 	paquete       []config.Borde  // si no está vacío, el aviso se reenvía aquí
+	miembros      Miembros        // nil: direcciones de la configuración
+	reenviaVivos  bool            // la intermedia con directorio: reenvía a los bordes vivos
 	primarioHasta time.Time       // hasta cuándo el primario está apartado; cero = no lo está
 }
 
@@ -205,6 +207,48 @@ func Nuevo(nombre string, cfg *config.Config) *Borde {
 	}
 	b.cargarVolumen()
 	return b
+}
+
+// Miembros es la lista viva que da el directorio (fase2/miembros).
+//
+// Entra: no aplica. Sale: los bordes vivos y el canal de un rol.
+// Si el otro nodo no contesta: es la última lista conocida.
+type Miembros interface {
+	Bordes() []config.Borde
+	Canal(rol string) string
+}
+
+// SeguirMiembros hace que este nodo busque a los demás en el directorio y no
+// en la configuración. Se llama antes de atender.
+//
+// Entra: la lista viva, y si este nodo es la intermedia, que reenvía los
+// avisos a los bordes vivos. Sale: nada.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
+func (b *Borde) SeguirMiembros(m Miembros, intermedia bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.miembros, b.reenviaVivos = m, intermedia
+}
+
+// arriba son las direcciones del GET hacia arriba: siguiente y, si este nodo
+// está pegado al origen, el respaldo. Un borde detrás de la intermedia no lo
+// lee. Se miran en cada pedido: con directorio, un nodo que cambió de
+// dirección se usa desde el pedido siguiente.
+func (b *Borde) arriba() (siguiente, respaldo string) {
+	b.mu.Lock()
+	m := b.miembros
+	b.mu.Unlock()
+	if m == nil {
+		siguiente = b.cfg.HaciaArriba()
+		if b.cfg.OrigenCanal != "" && siguiente == b.cfg.OrigenCanal {
+			respaldo = b.cfg.Respaldo
+		}
+		return siguiente, respaldo
+	}
+	if b.cfg.DetrasDeIntermedia() {
+		return m.Canal(config.RolIntermedia), ""
+	}
+	return m.Canal(config.RolPrimario), m.Canal(config.RolRespaldo)
 }
 
 // ReenviarAvisosA deja la lista a la que esta caché reenvía el aviso.
@@ -440,6 +484,12 @@ func (b *Borde) reenviarAviso(pedido, recurso string, version int, borrado bool)
 		}
 	}()
 	destinos := append([]config.Borde(nil), b.paquete...)
+	if b.miembros != nil {
+		destinos = nil
+		if b.reenviaVivos {
+			destinos = b.miembros.Bordes()
+		}
+	}
 	plazo := b.cfg.Plazo()
 	b.mu.Unlock()
 	suelto = true
@@ -640,7 +690,7 @@ func (b *Borde) Pedir(pedido, recurso string) Entrega {
 	defer b.cerrarBajada(recurso, v, Entrega{})
 	registro.Registrar(b.nombre, pedido, "miss", datosMiss...)
 	registro.Registrar(b.nombre, pedido, "pide_origen", registro.D("recurso", recurso))
-	e := b.traer(pedido, recurso, revalidar, versionLocal)
+	e := b.traer(pedido, recurso, v, revalidar, versionLocal)
 	b.cerrarBajada(recurso, v, e)
 	return e
 }
@@ -674,7 +724,7 @@ func (b *Borde) cerrarBajada(recurso string, v *bajada, e Entrega) {
 // del otro lado hay otra caché o el origen. Si este nodo está pegado
 // al origen y el primario no contesta, pedirArriba prueba el respaldo.
 // Si el otro nodo no contesta: timeout o nodo_caido y STALE_LIMIT.
-func (b *Borde) traer(pedido, recurso string, revalidar bool, versionLocal int) Entrega {
+func (b *Borde) traer(pedido, recurso string, baj *bajada, revalidar bool, versionLocal int) Entrega {
 	cab := map[string]string{protocolo.CabPedidoID: pedido}
 	if revalidar {
 		cab[protocolo.CabVersionLocal] = strconv.Itoa(versionLocal)
@@ -685,14 +735,14 @@ func (b *Borde) traer(pedido, recurso string, revalidar bool, versionLocal int) 
 	}
 	switch resp.Estado {
 	case http.StatusNotFound:
-		return b.noExiste(pedido, recurso)
+		return b.noExiste(pedido, recurso, baj, destino, versionDe(resp))
 	case http.StatusNotModified:
 		if revalidar && resp.Cabeceras.Get(protocolo.CabMisma) == "si" {
 			vorigen := versionLocal
 			if v, mal := strconv.Atoi(resp.Cabeceras.Get(protocolo.CabVersion)); mal == nil && v >= 1 {
 				vorigen = v
 			}
-			return b.renovar(pedido, recurso, versionLocal, vorigen)
+			return b.renovar(pedido, recurso, baj, versionLocal, vorigen)
 		}
 		registro.Registrar(b.nombre, pedido, "respuesta_invalida",
 			registro.D("destino", destino), registro.D("causa", "estado_304"))
@@ -768,7 +818,7 @@ func clonarEntrega(e Entrega) Entrega {
 // Si el otro nodo no contesta en esa segunda bajada: timeout o nodo_caido y
 // rechaza. El origen ya había contestado el 304; el rechaza es de la bajada
 // que faltaba, no de la revalidación.
-func (b *Borde) renovar(pedido, recurso string, versionLocal, versionOrigen int) Entrega {
+func (b *Borde) renovar(pedido, recurso string, baj *bajada, versionLocal, versionOrigen int) Entrega {
 	b.mu.Lock()
 	suelto := false
 	defer func() {
@@ -780,13 +830,13 @@ func (b *Borde) renovar(pedido, recurso string, versionLocal, versionOrigen int)
 	if el == nil || el.Value.(*copia).ausente {
 		b.mu.Unlock()
 		suelto = true
-		return b.bajarTrasRevalidaSinCopia(pedido, recurso, versionLocal, versionOrigen)
+		return b.bajarTrasRevalidaSinCopia(pedido, recurso, baj, versionLocal, versionOrigen)
 	}
 	c := el.Value.(*copia)
 	if c.invalidada || c.version != versionLocal {
 		b.mu.Unlock()
 		suelto = true
-		return b.bajarTrasRevalidaSinCopia(pedido, recurso, versionLocal, versionOrigen)
+		return b.bajarTrasRevalidaSinCopia(pedido, recurso, baj, versionLocal, versionOrigen)
 	}
 	c.expira = b.ahora().Add(b.plazoFrescura())
 	b.orden.MoveToBack(el)
@@ -807,7 +857,7 @@ func (b *Borde) renovar(pedido, recurso string, versionLocal, versionOrigen int)
 // bajarTrasRevalidaSinCopia pide el archivo entero porque el 304 no trajo
 // bytes y la copia ya no se puede renovar. Un intento, sin X-Version-Local.
 // Si el otro nodo no contesta: timeout o nodo_caido y STALE_LIMIT.
-func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, versionLocal, versionOrigen int) Entrega {
+func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, baj *bajada, versionLocal, versionOrigen int) Entrega {
 	registro.Registrar(b.nombre, pedido, "revalida",
 		registro.D("recurso", recurso), registro.D("version_local", versionLocal),
 		registro.D("version_origen", versionOrigen), registro.D("renovo", "no"),
@@ -820,7 +870,7 @@ func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, versionLocal, 
 	}
 	switch resp.Estado {
 	case http.StatusNotFound:
-		return b.noExiste(pedido, recurso)
+		return b.noExiste(pedido, recurso, baj, destino, versionDe(resp))
 	case http.StatusOK:
 		version, mal := strconv.Atoi(resp.Cabeceras.Get(protocolo.CabVersion))
 		if mal != nil || version < 1 {
@@ -953,7 +1003,20 @@ func (b *Borde) politica() string {
 // durante ttl_ausencia_segundos. Si un PUT avisó mientras bajaba, no deja
 // la marca: el archivo puede estar ya en el origen. Si hay pánico con el
 // cerrojo tomado, el defer lo suelta.
-func (b *Borde) noExiste(pedido, recurso string) Entrega {
+//
+// Dos 404 no prueban que el archivo falte, y no tocan la copia:
+//   - El del respaldo sin X-Version, o con una menor que la que este nodo
+//     conoce (por su copia o por un aviso): el respaldo va atrasado. Se
+//     aplica STALE_LIMIT, igual que si nadie hubiera contestado.
+//   - El de una bajada que un aviso ya sacó de enVuelo: salió antes de ese
+//     cambio. Este lector recibe el 404; la copia que otro guardó se queda
+//     y no se deja marca de ausencia.
+//
+// Entra: el pedido, el recurso, la bajada, quién contestó (`siguiente` o
+// `respaldo`) y la versión del borrado, o 0 si no vino.
+// Sale: file_doesnt_exist, o lo que diga STALE_LIMIT.
+// Si el otro nodo no contesta: no aplica; aquí ya hubo un 404.
+func (b *Borde) noExiste(pedido, recurso string, baj *bajada, destino string, version int) Entrega {
 	b.mu.Lock()
 	suelto := false
 	defer func() {
@@ -961,6 +1024,25 @@ func (b *Borde) noExiste(pedido, recurso string) Entrega {
 			b.mu.Unlock()
 		}
 	}()
+	if destino == "respaldo" {
+		conocida := b.versionConocida(recurso)
+		if version < 1 || version < conocida {
+			b.mu.Unlock()
+			suelto = true
+			registro.Registrar(b.nombre, pedido, "respaldo_no_confirma",
+				registro.D("recurso", recurso), registro.D("version", version),
+				registro.D("version_conocida", conocida))
+			return b.aplicarLimite(pedido, recurso)
+		}
+	}
+	if b.enVuelo[recurso] != baj {
+		b.mu.Unlock()
+		suelto = true
+		registro.Registrar(b.nombre, pedido, "no_guarda",
+			registro.D("recurso", recurso), registro.D("causa", "aviso_en_vuelo"),
+			registro.D("resultado", protocolo.FileDoesntExist))
+		return Entrega{Resultado: protocolo.FileDoesntExist}
+	}
 	var vieja *copia
 	if el, ok := b.copias[recurso]; ok {
 		c := el.Value.(*copia)
@@ -992,6 +1074,28 @@ func (b *Borde) noExiste(pedido, recurso string) Entrega {
 			registro.D("recurso", recurso), registro.D("expira", hora(expira)))
 	}
 	return Entrega{Resultado: protocolo.FileDoesntExist}
+}
+
+// versionConocida es la versión más alta que este nodo vio de ese nombre:
+// la de su copia o la de un aviso. 0 si no vio ninguna. Quien llama tiene
+// el cerrojo.
+func (b *Borde) versionConocida(recurso string) int {
+	n := b.avisos[recurso].version
+	if el, ok := b.copias[recurso]; ok {
+		if c := el.Value.(*copia); !c.ausente && c.version > n {
+			n = c.version
+		}
+	}
+	return n
+}
+
+// versionDe lee X-Version de una respuesta. 0 si no vino o no es válida.
+func versionDe(resp *protocolo.Respuesta) int {
+	n, err := strconv.Atoi(resp.Cabeceras.Get(protocolo.CabVersion))
+	if err != nil || n < 1 {
+		return 0
+	}
+	return n
 }
 
 func (b *Borde) sacar(el *list.Element) {
@@ -1062,15 +1166,15 @@ func (b *Borde) expulsarCuerpo() *copia {
 // el del respaldo.
 func (b *Borde) pedirArriba(pedido, recurso string, cab map[string]string) (*protocolo.Respuesta, string, error) {
 	plazo := b.cfg.Plazo()
-	hacia := b.cfg.HaciaArriba()
-	if !b.puedeRespaldo() {
-		resp, err := protocolo.Pedir(hacia, plazo, http.MethodGet, "/"+recurso, cab, nil)
+	hacia, respaldo := b.arriba()
+	if respaldo == "" {
+		resp, err := protocolo.Pedir(hacia, b.cfg.PlazoArriba(), http.MethodGet, "/"+recurso, cab, nil)
 		return resp, "siguiente", err
 	}
 	if b.primarioApartado() {
 		registro.Registrar(b.nombre, pedido, "primario_apartado",
 			registro.D("recurso", recurso), registro.D("destino", "respaldo"))
-		resp, err := protocolo.Pedir(b.cfg.Respaldo, plazo, http.MethodGet, "/"+recurso, cab, nil)
+		resp, err := protocolo.Pedir(respaldo, plazo, http.MethodGet, "/"+recurso, cab, nil)
 		return resp, "respaldo", err
 	}
 	resp, err := protocolo.Pedir(hacia, plazo, http.MethodGet, "/"+recurso, cab, nil)
@@ -1083,15 +1187,8 @@ func (b *Borde) pedirArriba(pedido, recurso string, cab map[string]string) (*pro
 	}
 	b.anotarFalloPrimario(pedido, resp, err)
 	b.apartarPrimario()
-	resp2, err2 := protocolo.Pedir(b.cfg.Respaldo, plazo, http.MethodGet, "/"+recurso, cab, nil)
+	resp2, err2 := protocolo.Pedir(respaldo, plazo, http.MethodGet, "/"+recurso, cab, nil)
 	return resp2, "respaldo", err2
-}
-
-// puedeRespaldo dice si este nodo está pegado al origen: siguiente es el
-// primario y hay dirección de respaldo. Un borde detrás de la intermedia
-// tiene otro siguiente y no lee respaldo.
-func (b *Borde) puedeRespaldo() bool {
-	return b.cfg.Respaldo != "" && b.cfg.OrigenCanal != "" && b.cfg.HaciaArriba() == b.cfg.OrigenCanal
 }
 
 // contestoGET: el primario contestó. 200, 304 y 404 son contestación.

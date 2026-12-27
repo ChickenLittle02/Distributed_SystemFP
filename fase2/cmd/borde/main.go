@@ -23,6 +23,10 @@
 //
 //	go run ./fase2/cmd/borde -config fase2/config.json -nombre intermedia
 //	go run ./fase2/cmd/borde -config fase2/config.json -nombre borde-2 -perder-avisos
+//	go run ./fase2/cmd/borde -config fase2/config.directorio.json -nombre borde-4 -direccion 127.0.0.1:8004 -canal 127.0.0.1:8114
+//
+// Con `directorios` en la configuración, el borde late en ellos y toma de
+// ahí primario, respaldo e intermedia (fase2/miembros).
 package main
 
 import (
@@ -34,6 +38,8 @@ import (
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/borde"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/directorio"
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/miembros"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
@@ -41,13 +47,15 @@ import (
 
 // main arranca un borde o la intermedia.
 //
-// Entra: -config, -nombre y -perder-avisos. Sale: el proceso queda escuchando.
+// Entra: -config, -nombre, -direccion, -canal y -perder-avisos. Sale: el proceso queda escuchando.
 // Si el otro nodo no contesta: lo decide el paquete borde (respaldo o
 // STALE_LIMIT). Este ejecutable solo abre los oyentes.
 func main() {
 	ruta := flag.String("config", "fase2/config.json", "archivo de configuración")
 	nombre := flag.String("nombre", "borde-1", "nombre de este borde en la lista")
 	perder := flag.Bool("perder-avisos", false, "el aviso llega y no se aplica (F2-J04)")
+	direccion := flag.String("direccion", "", "dónde abre el GET del lector; vacío usa la lista. Hace falta con directorios si el borde no está en ella")
+	canalFlag := flag.String("canal", "", "dónde escucha los avisos; vacío usa la lista")
 	flag.Parse()
 	cfg, err := config.Cargar(*ruta)
 	if err != nil {
@@ -61,6 +69,7 @@ func main() {
 		if *perder {
 			nodo.PerderAvisos(true)
 		}
+		vista := seguir(nodo, cfg, cfg.Intermedia.Nombre, directorio.Nodo{Rol: config.RolIntermedia, Canal: cfg.Intermedia.Canal})
 		nodo.Reconciliar()
 		nodo.ReenviarAvisosA(cfg.Bordes)
 		canal, err := transporte.Escuchar(config.DireccionEscucha(cfg.Intermedia.Canal), cfg.Plazo())
@@ -68,6 +77,7 @@ func main() {
 			log.Fatal(err)
 		}
 		go protocolo.Servir(canal, nodo.Canal())
+		latir(vista)
 		registro.Registrar(cfg.Intermedia.Nombre, "arranque", "listo",
 			registro.D("canal", cfg.Intermedia.Canal),
 			registro.D("escucha", canal.Direccion()),
@@ -85,6 +95,16 @@ func main() {
 			break
 		}
 	}
+	if *direccion != "" {
+		yo.Direccion = *direccion
+	}
+	if *canalFlag != "" {
+		yo.Canal = *canalFlag
+	}
+	if !ok && len(cfg.Directorios) > 0 && yo.Direccion != "" && yo.Canal != "" {
+		// Un borde nuevo: no está en ningún JSON y se anuncia él mismo.
+		yo.Nombre, ok = *nombre, true
+	}
 	if !ok {
 		log.Fatalf("no está %q en la lista de bordes", *nombre)
 	}
@@ -94,12 +114,14 @@ func main() {
 	if *perder {
 		nodo.PerderAvisos(true)
 	}
+	vista := seguir(nodo, cfg, yo.Nombre, directorio.Nodo{Rol: config.RolBorde, Direccion: yo.Direccion, Canal: yo.Canal})
 	nodo.Reconciliar()
 	canal, err := transporte.Escuchar(config.DireccionEscucha(yo.Canal), cfg.Plazo())
 	if err != nil {
 		log.Fatal(err)
 	}
 	go protocolo.Servir(canal, nodo.Avisos())
+	latir(vista)
 	httpEscucha := config.DireccionEscucha(yo.Direccion)
 	registro.Registrar(yo.Nombre, "arranque", "listo",
 		registro.D("direccion", yo.Direccion), registro.D("escucha", httpEscucha),
@@ -113,6 +135,34 @@ func main() {
 		log.Print(err)
 		os.Exit(1)
 	}
+}
+
+// seguir conecta el nodo con los directorios, si los hay. Solo consulta: el
+// nodo todavía no escucha y no se anuncia.
+//
+// Entra: el nodo, la configuración, su nombre y lo que anunciará.
+// Sale: la vista, o nil sin directorios.
+// Si el otro nodo no contesta: el nodo arranca con la lista vacía.
+func seguir(nodo *borde.Borde, cfg *config.Config, nombre string, yo directorio.Nodo) *miembros.Vista {
+	if len(cfg.Directorios) == 0 {
+		return nil
+	}
+	vista := miembros.Nueva(nombre, cfg, &yo)
+	vista.Consultar()
+	nodo.SeguirMiembros(vista, yo.Rol == config.RolIntermedia)
+	return vista
+}
+
+// latir anuncia el nodo, que ya escucha avisos, y sigue latiendo.
+//
+// Entra: la vista; nil no hace nada. Sale: nada.
+// Si el otro nodo no contesta: lo anota la vista y se sigue latiendo.
+func latir(vista *miembros.Vista) {
+	if vista == nil {
+		return
+	}
+	vista.Latir()
+	go vista.Seguir(nil)
 }
 
 // volumenDe es la carpeta de este nodo. Vacía: el nodo arranca sin copias.

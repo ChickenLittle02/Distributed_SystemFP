@@ -24,8 +24,33 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
+
+// Roles con los que un nodo se anuncia en el directorio.
+//
+// Entra: no aplica. Sale: la palabra que viaja en el latido.
+// Si el otro nodo no contesta: no aplica; son solo nombres.
+const (
+	RolPrimario   = "primario"
+	RolRespaldo   = "respaldo"
+	RolBorde      = "borde"
+	RolIntermedia = "intermedia"
+)
+
+// Directorio es un registro de nodos vivos. Su dirección es la única que
+// todos tienen que conocer de antemano.
+//
+// Entra: no aplica; lo lee Cargar.
+// Sale: nombre, canal y dns (IP literal y puerto); dns vacía, ese
+// directorio no contesta DNS.
+// Si el otro nodo no contesta: no aplica; este tipo no llama a nadie.
+type Directorio struct {
+	Nombre string `json:"nombre"`
+	Canal  string `json:"canal"`
+	DNS    string `json:"dns"`
+}
 
 // Borde es un nodo borde de la lista estática.
 //
@@ -86,6 +111,18 @@ type Config struct {
 	// vacía usa contenido (en Docker cada contenedor monta la suya).
 	RespaldoHTTP      string `json:"respaldo_http"`
 	RespaldoContenido string `json:"respaldo_contenido"`
+
+	// Directorios: vacía, los nodos usan las direcciones de este archivo. Con
+	// al menos uno, a los demás nodos se los encuentra por su nombre o su rol
+	// en el directorio, y de aquí cada proceso lee solo dónde escucha él.
+	Directorios []Directorio `json:"directorios"`
+	Latido      float64      `json:"latido_segundos"` // 0 queda en 2; la concesión son 3
+
+	// DNS de la CDN (F2-S19). Un registro A no lleva puerto: todos los bordes
+	// que se dan por DNS atienden al lector en puerto_lector.
+	CDN          string `json:"nombre_cdn"`    // vacía queda en cdn.ejemplo.com
+	PuertoLector int    `json:"puerto_lector"` // 0 queda en 80
+	RedBits      int    `json:"red_bits"`      // bits que hacen una misma red; 0 queda en 24
 }
 
 // Cargar lee el JSON, aplica P20_TTL, P20_STALE_LIMIT y P20_CAPACIDAD, y valida.
@@ -138,13 +175,19 @@ func (c *Config) Validar() error {
 	switch {
 	case c.Cifrado:
 		return errors.New("cifrado=true todavía no está implementado")
-	case len(c.Bordes) == 0:
+	case len(c.Bordes) == 0 && len(c.Directorios) == 0:
 		return errors.New("hace falta al menos un borde")
 	case c.Timeout <= 0:
 		return errors.New("timeout_segundos tiene que ser mayor que cero")
 	case c.VentanaPrimario < 0:
 		return errors.New("ventana_primario_segundos no puede ser negativa")
-	case c.OrigenHTTP == "" || c.OrigenCanal == "":
+	case c.PuertoLector < 0 || c.PuertoLector > 65535:
+		return errors.New("puerto_lector tiene que ser un puerto")
+	case c.RedBits < 0 || c.RedBits > 32:
+		return errors.New("red_bits va de 1 a 32")
+	case c.Latido < 0:
+		return errors.New("latido_segundos no puede ser negativo")
+	case (c.OrigenHTTP == "" || c.OrigenCanal == "") && len(c.Directorios) == 0:
 		return errors.New("faltan las direcciones del origen")
 	case c.Jerarquia && (c.Intermedia.Nombre == "" || c.Intermedia.Canal == ""):
 		return errors.New("jerarquia pide nombre y canal de la intermedia")
@@ -159,6 +202,17 @@ func (c *Config) Validar() error {
 			return fmt.Errorf("borde mal definido o repetido: %q", b.Nombre)
 		}
 		vistos[b.Nombre] = true
+	}
+	for _, d := range c.Directorios {
+		if _, err := netip.ParseAddrPort(d.Canal); d.Nombre == "" || err != nil || vistos[d.Nombre] {
+			return fmt.Errorf("directorio mal definido o repetido: %q en %q", d.Nombre, d.Canal)
+		}
+		vistos[d.Nombre] = true
+		if d.DNS != "" {
+			if _, err := netip.ParseAddrPort(d.DNS); err != nil {
+				return fmt.Errorf("dns de %q mal definido: %q", d.Nombre, d.DNS)
+			}
+		}
 	}
 	return nil
 }
@@ -184,6 +238,116 @@ func (c *Config) ParaRespaldo() (*Config, error) {
 // Entra: nada. Sale: timeout_segundos como Duration.
 // Si el otro nodo no contesta: no aplica; el plazo lo usa quien llama.
 func (c *Config) Plazo() time.Duration { return segundos(c.Timeout) }
+
+// CadaLatido es cada cuánto late un nodo. Vacía, 2 s.
+//
+// Entra: nada. Sale: latido_segundos como Duration.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) CadaLatido() time.Duration {
+	if c.Latido <= 0 {
+		return 2 * time.Second
+	}
+	return segundos(c.Latido)
+}
+
+// Concesion es cuánto vale un latido: tres. Perder dos no retira a nadie.
+//
+// Entra: nada. Sale: la duración.
+// Si el otro nodo no contesta: pasada esta, el directorio lo retira.
+func (c *Config) Concesion() time.Duration { return 3 * c.CadaLatido() }
+
+// NombreCDN es el nombre que contesta el DNS, en minúsculas.
+//
+// Entra: nada. Sale: nombre_cdn, o cdn.ejemplo.com.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) NombreCDN() string {
+	if c.CDN == "" {
+		return "cdn.ejemplo.com"
+	}
+	return strings.ToLower(strings.TrimSuffix(c.CDN, "."))
+}
+
+// PuertoDelLector es el puerto de los bordes que se dan por DNS.
+//
+// Entra: nada. Sale: puerto_lector, u 80.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) PuertoDelLector() uint16 {
+	if c.PuertoLector <= 0 {
+		return 80
+	}
+	return uint16(c.PuertoLector)
+}
+
+// BitsDeRed es cuántos bits comparten dos IP de la misma red (ciudad).
+//
+// Entra: nada. Sale: red_bits, o 24.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) BitsDeRed() int {
+	if c.RedBits <= 0 {
+		return 24
+	}
+	return c.RedBits
+}
+
+// margenPlazo es lo que un nivel espera de más sobre el de abajo: un
+// cuarto del plazo de un intento (0,5 s con 2 s).
+func (c *Config) margenPlazo() time.Duration { return c.Plazo() / 4 }
+
+// esperaPegado es lo que tarda en decidir el nodo pegado al origen si
+// nadie contesta: un intento al primario y, si hay respaldo, otro a él.
+// Con directorios el respaldo puede aparecer en cualquier momento: se cuenta.
+func (c *Config) esperaPegado() time.Duration {
+	if c.Respaldo != "" || len(c.Directorios) > 0 {
+		return 2 * c.Plazo()
+	}
+	return c.Plazo()
+}
+
+// PlazoArriba es cuánto espera este nodo a su siguiente. Si es la
+// intermedia, ella puede gastar sus propios intentos antes de contestar:
+// se espera eso más el margen. Si es el origen, un intento.
+//
+// Entra: nada. Sale: el plazo del GET hacia arriba.
+// Si el otro nodo no contesta: es el tiempo que se le da antes de timeout.
+func (c *Config) PlazoArriba() time.Duration {
+	if c.DetrasDeIntermedia() {
+		return c.esperaPegado() + c.margenPlazo()
+	}
+	return c.Plazo()
+}
+
+// DetrasDeIntermedia dice si lo que este nodo tiene arriba es la intermedia.
+//
+// Entra: nada; se llama sobre ParaBorde o ParaIntermedia. Sale: true o false.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) DetrasDeIntermedia() bool {
+	return c.Intermedia.Canal != "" && c.HaciaArriba() == c.Intermedia.Canal
+}
+
+// PlazoCliente es cuánto espera el cliente a un borde. Es mayor que lo que
+// el borde gasta en decidir: si fueran iguales, el cliente se iría justo
+// antes de recibir sirve_obsoleta.
+//
+// Entra: nada. Sale: el plazo del GET del cliente.
+// Si el otro nodo no contesta: es el tiempo que se le da antes de timeout.
+func (c *Config) PlazoCliente() time.Duration {
+	if c.Jerarquia {
+		return c.ParaBorde().PlazoArriba() + c.margenPlazo()
+	}
+	return c.esperaPegado() + c.margenPlazo()
+}
+
+// PlazoAviso es cuánto espera el origen a quien avisa. La intermedia
+// reenvía el aviso a sus bordes, con un intento cada uno, antes de contestar.
+//
+// Entra: nada. Sale: el plazo del POST /_invalidar del origen.
+// Si el otro nodo no contesta: es el tiempo que se le da antes de timeout.
+func (c *Config) PlazoAviso() time.Duration {
+	if c.Jerarquia {
+		return c.Plazo() + c.margenPlazo()
+	}
+	return c.Plazo()
+}
 
 // DireccionEscucha es la IP y el puerto donde este proceso abre el socket.
 //

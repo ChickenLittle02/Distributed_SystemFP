@@ -78,6 +78,7 @@ type Origen struct {
 	seq      int         // última línea de la bitácora; en el respaldo, aplicado_hasta
 	bitacora []Linea     // cada cambio, en orden de seq
 	alDia    sync.Mutex  // una puesta al día a la vez
+	miembros Miembros    // nil: direcciones de la configuración
 	otraVez  atomic.Bool // llegó otro hueco mientras corría
 }
 
@@ -116,6 +117,48 @@ func Abrir(cfg *config.Config, rol string) (*Origen, error) {
 	return o, err
 }
 
+// Miembros es la lista viva que da el directorio (fase2/miembros).
+//
+// Entra: no aplica. Sale: los bordes vivos y el canal de un rol.
+// Si el otro nodo no contesta: es la última lista conocida.
+type Miembros interface {
+	Bordes() []config.Borde
+	Canal(rol string) string
+}
+
+// SeguirMiembros hace que este origen busque a los demás en el directorio y
+// no en la configuración. Se llama antes de atender.
+//
+// Entra: la lista viva. Sale: nada.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
+func (o *Origen) SeguirMiembros(m Miembros) { o.miembros = m }
+
+// destinosAviso es a quién avisa este origen ahora mismo.
+func (o *Origen) destinosAviso() []config.Borde {
+	if o.miembros == nil {
+		return o.cfg.DestinosAviso()
+	}
+	if !o.cfg.Jerarquia {
+		return o.miembros.Bordes()
+	}
+	if canal := o.miembros.Canal(config.RolIntermedia); canal != "" {
+		return []config.Borde{{Nombre: o.cfg.Intermedia.Nombre, Canal: canal}}
+	}
+	return nil
+}
+
+// canalDe es la dirección del otro origen: la del directorio si lo hay, o
+// la de la configuración.
+func (o *Origen) canalDe(rol string) string {
+	switch {
+	case o.miembros != nil:
+		return o.miembros.Canal(rol)
+	case rol == RolRespaldo:
+		return o.cfg.Respaldo
+	}
+	return o.cfg.OrigenCanal
+}
+
 // Rol devuelve primario o respaldo.
 //
 // Entra: nada. Sale: el rol de este proceso.
@@ -149,6 +192,13 @@ func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
 				registro.D("metodo", r.Method), registro.D("causa", "respaldo_no_publica"))
 			w.Header().Set(protocolo.CabResultado, protocolo.Rechaza)
 			http.Error(w, "el respaldo no publica: publique en el primario", http.StatusForbidden)
+			return
+		}
+		if recurso == protocolo.RecursoIndice {
+			// La lista la escribe el origen; nadie la publica.
+			registro.Registrar(o.nombre, pedido, "rechaza_publicacion", registro.D("recurso", recurso),
+				registro.D("metodo", r.Method), registro.D("causa", "nombre_reservado"))
+			http.Error(w, "nombre reservado: la lista la escribe el origen", http.StatusBadRequest)
 			return
 		}
 		if r.Method == http.MethodPut {
@@ -230,15 +280,23 @@ func (o *Origen) leerRespaldo(recurso string) (int, []byte, bool) {
 //
 // Entra: la petición, el pedido_id y el nombre. Sale: 200 con el archivo y
 // X-Version; 304 sin cuerpo si X-Version-Local coincide; 404 si no está.
+// El 404 lleva X-Version solo si este nodo sabe que se borró, y en qué
+// versión. Sin X-Version quiere decir «no lo conozco», o que el disco del
+// respaldo no coincide con su hash: eso no prueba un borrado.
 // Si el otro nodo no contesta: no aplica; esta función solo responde.
 func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso string) {
 	o.mu.Lock()
 	version, datos, existe := o.leer(recurso)
+	e := o.est[recurso]
+	borrado := e != nil && !e.existe
 	o.mu.Unlock()
 
 	if !existe {
 		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("resultado", protocolo.FileDoesntExist))
 		w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
+		if borrado {
+			w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -289,6 +347,7 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	e.hash, e.existe = sha256.Sum256(cuerpo), true
 	version := e.version
 	linea, err := o.apuntar(recurso)
+	lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
 	o.mu.Unlock()
 	if err != nil {
 		registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
@@ -298,6 +357,9 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 
 	registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "PUT"), registro.D("seq", linea.Seq))
 	avisados, replica := o.avisarYReplicar(pedido, linea, cuerpo)
+	if cambioIndice { // después, para que el respaldo reciba las líneas en orden de seq
+		o.avisarYReplicar(pedido, lineaIndice, cuerpoIndice)
+	}
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
@@ -324,6 +386,7 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	e.hash = [32]byte{}
 	version := e.version
 	linea, err := o.apuntar(recurso)
+	lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
 	o.mu.Unlock()
 	if err != nil {
 		registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
@@ -333,6 +396,9 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 
 	registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "DELETE"), registro.D("seq", linea.Seq))
 	avisados, replica := o.avisarYReplicar(pedido, linea, nil)
+	if cambioIndice {
+		o.avisarYReplicar(pedido, lineaIndice, cuerpoIndice)
+	}
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
@@ -376,7 +442,7 @@ func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []
 	type res struct {
 		nombre, clase string // clase: aplicado | perdido | sin_respuesta
 	}
-	destinos := o.cfg.DestinosAviso()
+	destinos := o.destinosAviso()
 	salida := make([]res, len(destinos))
 	var wg sync.WaitGroup
 	for i, b := range destinos {
@@ -390,7 +456,7 @@ func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []
 			if borrado {
 				cab[protocolo.CabResultado] = protocolo.FileDoesntExist
 			}
-			r, err := protocolo.Pedir(b.Canal, o.cfg.Plazo(), http.MethodPost, protocolo.RutaInvalidar+recurso, cab, nil)
+			r, err := protocolo.Pedir(b.Canal, o.cfg.PlazoAviso(), http.MethodPost, protocolo.RutaInvalidar+recurso, cab, nil)
 			salida[i] = res{nombre: b.Nombre, clase: "sin_respuesta"}
 			var f *transporte.Fallo
 			switch {

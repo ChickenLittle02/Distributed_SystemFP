@@ -187,6 +187,8 @@ func (b *Borde) volcar() {
 // hay hash que comparar. Misma versión y mismo hash: la copia se queda;
 // el vencimiento guardado decide si está fresca. Versión mayor, otro
 // hash o un borrado: se tira.
+// Si quien contesta es el respaldo y trae menos versión que la copia, o un
+// 404 sin versión, la copia se queda: el respaldo va atrasado.
 // Si el otro nodo no contesta: si este nodo está pegado al origen y el
 // primario calla, pedirArriba prueba el respaldo (F2-R17). Si siguiente
 // calla y no hay respaldo, o si callan los dos: anota timeout o
@@ -240,6 +242,10 @@ pase:
 					registro.D("version", v.version))
 				continue
 			}
+			if destino == "respaldo" && mal == nil && version < v.version {
+				b.respaldoAtrasado(nombre, version, v.version)
+				continue
+			}
 			causa := "otra"
 			if v.ausente {
 				causa = "aparecio"
@@ -250,6 +256,10 @@ pase:
 			if v.ausente {
 				registro.Registrar(b.nombre, "arranque", "reconcilia",
 					registro.D("recurso", nombre), registro.D("resultado", "ausente"))
+				continue
+			}
+			if version := versionDe(resp); destino == "respaldo" && (version < 1 || version < v.version) {
+				b.respaldoAtrasado(nombre, version, v.version)
 				continue
 			}
 			b.tirarCargada(nombre, "borrado")
@@ -265,6 +275,14 @@ pase:
 	if cambio {
 		b.volcar()
 	}
+}
+
+// respaldoAtrasado anota que el respaldo contestó con menos de lo que esta
+// copia ya sabe. La copia cargada se queda; mandan el TTL y STALE_LIMIT.
+func (b *Borde) respaldoAtrasado(nombre string, version, conocida int) {
+	registro.Registrar(b.nombre, "arranque", "reconcilia",
+		registro.D("recurso", nombre), registro.D("resultado", "respaldo_no_confirma"),
+		registro.D("version", version), registro.D("version_conocida", conocida))
 }
 
 // tirarCargada saca una copia que siguiente ya no confirma.

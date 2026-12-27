@@ -42,12 +42,19 @@ func NuevoSelector(bordes []string, evitar time.Duration) *Selector {
 // Entra: nada. Sale: los bordes sin castigo en el orden fijo, luego los
 // castigados. Nunca descarta un borde.
 // Si el otro nodo no contesta: no aplica; el castigo ya lo anotó NoRespondio.
-func (s *Selector) Orden() []string {
+func (s *Selector) Orden() []string { return s.OrdenDe(s.bordes) }
+
+// OrdenDe es Orden sobre otra lista: la de bordes vivos del directorio.
+//
+// Entra: los nombres en orden de preferencia. Sale: esos mismos, con los
+// castigados al final.
+// Si el otro nodo no contesta: no aplica; el castigo ya lo anotó NoRespondio.
+func (s *Selector) OrdenDe(bordes []string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ahora := s.ahora()
 	var buenos, malos []string
-	for _, b := range s.bordes {
+	for _, b := range bordes {
 		if s.evitado[b].After(ahora) {
 			malos = append(malos, b)
 		} else {

@@ -361,11 +361,11 @@ func TestRespaldoVuelveYPideLaCola(t *testing.T) {
 	p.levantarRespaldo(true)
 	p.esperarIguales()
 	l := logs(t, p.base)
-	if !strings.Contains(l, "da_bitacora desde=3 lineas=3 seq_actual=6") {
-		t.Fatalf("la cola tenía que ser de tres líneas desde aplicado_hasta=3:\n%s", l)
+	if !strings.Contains(l, "da_bitacora desde=7 lineas=5 seq_actual=12") {
+		t.Fatalf("la cola tenía que ser de cinco líneas (tres cambios y dos del índice) desde aplicado_hasta=7:\n%s", l)
 	}
-	if !strings.Contains(l, "pide_bitacora desde=3 lineas=3 archivos=2 aplicado_hasta=6 resultado=al_dia") {
-		t.Fatalf("tenían que viajar dos archivos:\n%s", l)
+	if !strings.Contains(l, "pide_bitacora desde=7 lineas=5 archivos=3 aplicado_hasta=12 resultado=al_dia") {
+		t.Fatalf("tenían que viajar tres archivos (nuevo.txt, modificar.txt y el índice):\n%s", l)
 	}
 	if strings.Count(l, "responde recurso=quieto.txt") != 0 {
 		t.Fatalf("quieto.txt no tenía que viajar en la puesta al día:\n%s", l)
@@ -402,7 +402,7 @@ func TestMismaLineaDosVecesNoDuplica(t *testing.T) {
 	p.put("a.txt", "uno")
 	p.esperarIguales()
 	cab := map[string]string{
-		protocolo.CabVersion: "1", cabSeq: "1", cabBorrado: "false",
+		protocolo.CabVersion: "1", cabSeq: "2", cabBorrado: "false", // la línea 1 es el índice vacío
 		cabHash: hashATexto(hashDe([]byte("uno")), true),
 	}
 	r, err := protocolo.Pedir(p.respCan, time.Second, http.MethodPost, RutaReplica+"a.txt", cab, []byte("uno"))
@@ -413,7 +413,7 @@ func TestMismaLineaDosVecesNoDuplica(t *testing.T) {
 	p.resp.mu.Lock()
 	largo := len(p.resp.bitacora)
 	p.resp.mu.Unlock()
-	if seq != 1 || largo != 1 {
+	if seq != 3 || largo != 3 { // índice vacío, a.txt e índice con a.txt
 		t.Fatalf("la línea repetida cambió el respaldo: seq=%d líneas=%d", seq, largo)
 	}
 }
@@ -463,7 +463,7 @@ func TestArranqueEscaneaElContenido(t *testing.T) {
 	resp.PonerseAlDia("arranque")
 	fp, sp := foto(prim)
 	fr, sr := foto(resp)
-	if sp != 2 || fp != fr || sp != sr {
+	if sp != 3 || fp != fr || sp != sr { // dos archivos y el índice
 		t.Fatalf("primario seq=%d\n%s\nrespaldo seq=%d\n%s", sp, fp, sr, fr)
 	}
 }
@@ -480,7 +480,7 @@ func TestRespaldoSinPrimarioAtiendeConLoCargado(t *testing.T) {
 	if time.Since(inicio) > 1500*time.Millisecond {
 		t.Fatalf("la puesta al día esperó %s con el primario muerto", time.Since(inicio))
 	}
-	if !strings.Contains(logs(t, p.base), "pide_bitacora desde=1 resultado=nodo_caido") {
+	if !strings.Contains(logs(t, p.base), "pide_bitacora desde=3 resultado=nodo_caido") {
 		t.Fatalf("falta el fallo de pide_bitacora:\n%s", logs(t, p.base))
 	}
 	if g := getCanal(t, p.respCan, "a.txt", ""); g.Estado != 200 || string(g.Cuerpo) != "uno" {
@@ -506,12 +506,29 @@ func TestJerarquiaAvisaSoloALaIntermedia(t *testing.T) {
 	if r.Header.Get(protocolo.CabBordes) != "intermedia" {
 		t.Fatalf("DELETE con jerarquía: X-Bordes-Avisados=%q", r.Header.Get(protocolo.CabBordes))
 	}
-	got := intermedia.recibidos()
+	got, _ := separarIndice(intermedia.recibidos())
 	if len(got) != 2 || !strings.HasPrefix(got[0], protocolo.RutaInvalidar+"a.txt v=1") ||
 		!strings.Contains(got[1], "v=2 "+protocolo.FileDoesntExist) {
 		t.Fatalf("avisos de la intermedia: %v", got)
 	}
 	if len(b1.recibidos())+len(b2.recibidos()) != 0 {
 		t.Fatalf("con jerarquía los bordes no reciben el aviso del origen: %v %v", b1.recibidos(), b2.recibidos())
+	}
+}
+
+// El 404 de un borrado conocido trae la versión del borrado, en el primario
+// y en el respaldo. El de un nombre que nadie publicó no trae ninguna.
+func Test404DiceEnQueVersionSeBorro(t *testing.T) {
+	p := montarPar(t, true)
+	p.put("a.txt", "uno")
+	p.del("a.txt")
+	p.esperarIguales()
+	for _, dir := range []string{p.primCan, p.respCan} {
+		if g := getCanal(t, dir, "a.txt", ""); g.Estado != 404 || g.Cabeceras.Get(protocolo.CabVersion) != "2" {
+			t.Fatalf("borrado: %d v=%q", g.Estado, g.Cabeceras.Get(protocolo.CabVersion))
+		}
+		if g := getCanal(t, dir, "nunca.txt", ""); g.Estado != 404 || g.Cabeceras.Get(protocolo.CabVersion) != "" {
+			t.Fatalf("desconocido: %d v=%q", g.Estado, g.Cabeceras.Get(protocolo.CabVersion))
+		}
 	}
 }

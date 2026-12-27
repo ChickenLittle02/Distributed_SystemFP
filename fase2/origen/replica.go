@@ -35,6 +35,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
@@ -45,8 +46,8 @@ import (
 // Entra: no aplica. Sale: "primario" o "respaldo".
 // Si el otro nodo no contesta: no aplica.
 const (
-	RolPrimario = "primario"
-	RolRespaldo = "respaldo"
+	RolPrimario = config.RolPrimario
+	RolRespaldo = config.RolRespaldo
 )
 
 // NombreRespaldo es el nodo del historial del respaldo (logs/respaldo.log).
@@ -107,7 +108,8 @@ func (o *Origen) CanalHandler() http.Handler {
 // sin_respuesta. La línea se queda en la bitácora; el respaldo la pide al
 // arrancar o cuando la siguiente llega con hueco. No se reintenta.
 func (o *Origen) replicar(pedido string, l Linea, cuerpo []byte) string {
-	if o.rol != RolPrimario || o.cfg.Respaldo == "" {
+	respaldo := o.canalDe(RolRespaldo)
+	if o.rol != RolPrimario || respaldo == "" {
 		return "sin_respaldo"
 	}
 	cab := map[string]string{
@@ -117,7 +119,7 @@ func (o *Origen) replicar(pedido string, l Linea, cuerpo []byte) string {
 		cabHash:               l.Hash,
 		cabBorrado:            strconv.FormatBool(l.Borrado),
 	}
-	r, err := protocolo.Pedir(o.cfg.Respaldo, o.cfg.Plazo(), http.MethodPost, RutaReplica+l.Recurso, cab, cuerpo)
+	r, err := protocolo.Pedir(respaldo, o.cfg.Plazo(), http.MethodPost, RutaReplica+l.Recurso, cab, cuerpo)
 	resultado := "sin_respuesta"
 	var f *transporte.Fallo
 	switch {
@@ -292,7 +294,7 @@ func (o *Origen) unaPasada(pedido string) {
 	desde := o.seq
 	o.mu.Unlock()
 	cab := map[string]string{protocolo.CabPedidoID: pedido, cabDesde: strconv.Itoa(desde)}
-	r, err := protocolo.Pedir(o.cfg.OrigenCanal, o.cfg.Plazo(), http.MethodGet, RutaBitacora, cab, nil)
+	r, err := protocolo.Pedir(o.canalDe(RolPrimario), o.cfg.Plazo(), http.MethodGet, RutaBitacora, cab, nil)
 	if err != nil || r.Estado != http.StatusOK {
 		clase := "nodo_caido"
 		var f *transporte.Fallo
@@ -321,7 +323,7 @@ func (o *Origen) unaPasada(pedido string) {
 		l := ultima[nombre]
 		var cuerpo []byte
 		if !l.Borrado {
-			rg, err := protocolo.Pedir(o.cfg.OrigenCanal, o.cfg.Plazo(), http.MethodGet, "/"+nombre, map[string]string{protocolo.CabPedidoID: pedido}, nil)
+			rg, err := protocolo.Pedir(o.canalDe(RolPrimario), o.cfg.Plazo(), http.MethodGet, "/"+nombre, map[string]string{protocolo.CabPedidoID: pedido}, nil)
 			if err != nil {
 				registro.Registrar(o.nombre, pedido, "pide_bitacora", registro.D("desde", desde), registro.D("recurso", nombre), registro.D("resultado", "sin_respuesta"))
 				return

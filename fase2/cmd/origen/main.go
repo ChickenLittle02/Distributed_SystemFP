@@ -10,6 +10,9 @@
 // vacía) y respaldo; no publica, recibe las líneas del primario y, al
 // arrancar, le pide las que le faltan (un intento).
 //
+// Con `directorios` en la configuración, late en ellos y toma de ahí los
+// bordes a los que avisa y la dirección del otro origen (fase2/miembros).
+//
 // No hace: no guarda copias de caché, no aplica TTL ni STALE_LIMIT, no
 // resuelve nombres y no reintenta un aviso ni una línea. El respaldo no
 // publica.
@@ -23,6 +26,8 @@ import (
 	"os"
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/directorio"
+	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/miembros"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/origen"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/registro"
@@ -60,15 +65,25 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	nombre := origen.Nombre
+	if *rol == origen.RolRespaldo {
+		nombre = origen.NombreRespaldo
+	}
+	var vista *miembros.Vista
+	if len(cfg.Directorios) > 0 {
+		vista = miembros.Nueva(nombre, cfg, &directorio.Nodo{Rol: *rol, Direccion: httpDir, Canal: canalDir})
+		vista.Consultar()
+		o.SeguirMiembros(vista)
+	}
 	canal, err := transporte.Escuchar(config.DireccionEscucha(canalDir), cfg.Plazo())
 	if err != nil {
 		log.Fatal(err)
 	}
 	go protocolo.Servir(canal, o.CanalHandler())
 
-	nombre := origen.Nombre
-	if *rol == origen.RolRespaldo {
-		nombre = origen.NombreRespaldo
+	if vista != nil {
+		vista.Latir() // ya escucha: los demás lo pueden marcar
+		go vista.Seguir(nil)
 	}
 	registro.Registrar(nombre, "arranque", "listo", registro.D("rol", *rol), registro.D("http", httpDir),
 		registro.D("canal", canal.Direccion()), registro.D("bordes", len(cfg.Bordes)), registro.D("respaldo", cfg.Respaldo))

@@ -99,3 +99,22 @@ func TestNodoCaidoNoReintenta(t *testing.T) {
 		t.Fatalf("esperaba nodo_caido, vino %v", err)
 	}
 }
+
+// Quien atiende gasta más que el plazo de su oyente antes de responder (la
+// intermedia esperando al origen). La respuesta sale igual: el plazo del
+// envío cuenta desde que se decide.
+func TestRespuestaSaleAunqueElManejadorTarde(t *testing.T) {
+	l, err := transporte.Escuchar("127.0.0.1:0", 200*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Cerrar() })
+	go Servir(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+		w.Write([]byte("tarde"))
+	}))
+	r, err := Pedir(l.Direccion(), 2*time.Second, http.MethodGet, "/a.txt", nil, nil)
+	if err != nil || string(r.Cuerpo) != "tarde" {
+		t.Fatalf("respuesta: %v %v", r, err)
+	}
+}

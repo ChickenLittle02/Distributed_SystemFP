@@ -48,6 +48,8 @@ type Cliente struct {
 	bordes map[string]config.Borde
 	sel    *Selector
 	http   *http.Client
+	vivos  func() []config.Borde // nil: la lista de la configuración
+	primer string
 }
 
 // Nuevo crea el cliente.
@@ -79,10 +81,36 @@ func NuevoPrimero(nombre string, cfg *config.Config, primero string) *Cliente {
 	}
 	return &Cliente{
 		nombre: nombre,
+		primer: primero,
 		bordes: m,
 		sel:    NuevoSelector(nombres, cfg.ParaEvitar()),
-		http:   clienteHTTP(cfg.Plazo()),
+		http:   clienteHTTP(cfg.PlazoCliente()),
 	}
+}
+
+// SeguirBordes hace que el cliente elija entre los bordes vivos del
+// directorio y no entre los de la configuración. La lista se mira en cada
+// pedido. Se llama antes de pedir.
+//
+// Entra: la función que da la lista. Sale: nada.
+// Si el otro nodo no contesta: Pedir prueba el siguiente de esa lista.
+func (c *Cliente) SeguirBordes(vivos func() []config.Borde) { c.vivos = vivos }
+
+// candidatos es el orden de este pedido y la dirección de cada nombre.
+func (c *Cliente) candidatos() ([]string, map[string]config.Borde) {
+	if c.vivos == nil {
+		return c.sel.Orden(), c.bordes
+	}
+	m := map[string]config.Borde{}
+	var nombres []string
+	for _, b := range c.vivos() {
+		m[b.Nombre] = b
+		nombres = append(nombres, b.Nombre)
+	}
+	if _, ok := m[c.primer]; ok {
+		nombres = ponerPrimero(nombres, c.primer)
+	}
+	return c.sel.OrdenDe(nombres), m
 }
 
 func ponerPrimero(nombres []string, primero string) []string {
@@ -121,9 +149,10 @@ func (c *Cliente) Pedir(recurso, pedidoID string) Respuesta {
 	if pedidoID == "" {
 		pedidoID = protocolo.NuevoPedidoID()
 	}
-	for _, nombre := range c.sel.Orden() {
+	orden, bordes := c.candidatos()
+	for _, nombre := range orden {
 		registro.Registrar(c.nombre, pedidoID, "solicitud", registro.D("recurso", recurso), registro.D("fuente", nombre))
-		r, ok := c.llamar(pedidoID, c.bordes[nombre], recurso)
+		r, ok := c.llamar(pedidoID, bordes[nombre], recurso)
 		if !ok {
 			c.sel.NoRespondio(nombre)
 			continue

@@ -914,3 +914,35 @@ Después cada uno de los cuatro clientes hace cuatro `hit` de su archivo, otra v
 Cada pedido tiene su `pedido_id` de seis hex. El mismo id aparece en el cliente, en el borde y, si hubo bajada, en el origen. No hay un id con el recurso de otro.
 
 Esta corrida no arranca el respaldo. El respaldo no cuenta como otro origen aquí.
+
+## Cómo se encuentran los nodos: directorio, latidos y DNS (26 dic)
+
+**El problema.** Hasta ahora cada nodo leía de `config.json` la dirección de los demás. Si un contenedor arranca con otra IP, nadie lo encuentra, y para sumar un borde había que editar el archivo y reiniciar todo.
+
+**El directorio.** Es un programa que guarda una tabla: nombre del nodo, rol y direcciones. Lo único que cada nodo necesita saber de antemano es dónde están los directorios. El directorio no llama a nadie: son los nodos los que le hablan.
+
+**El latido.** Cada 2 s el nodo le manda al directorio «soy `borde-2`, estoy en esta dirección». Eso es un latido. La respuesta trae la tabla entera, así que con el mismo viaje el nodo se anuncia y se entera de quién más está.
+
+**La concesión.** Cada latido vale 6 s, tres latidos. Si el nodo deja de latir, su entrada vence y el directorio la saca y anota `nodo_retirado`. Así se detecta una caída sin que nadie tenga que avisar. Son tres latidos para que perder uno o dos por la red no retire a un nodo sano. El directorio no sabe si el nodo murió o solo perdió la red: desde afuera se ven igual.
+
+**La encarnación.** Es un número que el nodo fija al arrancar: la hora de ese instante. Si `borde-2` se reinicia en otra dirección, trae una encarnación mayor. Un latido atrasado del proceso viejo trae la menor, y el directorio lo rechaza con `409`. Sin esto, ese latido viejo devolvería a la tabla una dirección donde ya no hay nadie.
+
+**Por qué tres directorios y sin consenso.** Uno solo sería un punto único de fallo. Con tres, cada nodo late en los tres y une lo que le contesten; alcanza con uno. No necesitan ponerse de acuerdo entre ellos, porque cada nodo escribe solo su propia entrada: nunca hay dos escritores discutiendo el mismo dato. Si dos directorios difieren, gana la encarnación mayor. Consenso (Raft, Paxos) hace falta cuando varios quieren escribir lo mismo, y aquí no pasa.
+
+**Qué pasa si caen los directorios.** Con dos caídos, todo sigue. Con los tres caídos, cada nodo se queda con la última lista que vio: los archivos se siguen sirviendo y publicando. Lo que se pierde es enterarse de cambios. Cuando un directorio vuelve, arranca vacío y lo dice (`completa=false`) durante 6 s; mientras tanto, los nodos suman lo que traiga y no borran a nadie por no verlo ahí.
+
+**El DNS.** El lector de verdad es un navegador, y un navegador no late ni lleva listas: solo conoce el nombre `cdn.ejemplo.com`. Por eso cada directorio contesta también preguntas DNS: devuelve las IP de los bordes vivos, y pone primero el borde que está en la misma red que quien pregunta. Cada red hace de ciudad. Si ese borde murió hace un segundo y todavía figura, el lector prueba la IP siguiente.
+
+**Qué no cambió.** Cada llamada entre nodos sigue marcando una IP literal, una sola vez y con plazo. El directorio solo cambia de dónde sale esa IP. Y sin `directorios` en la configuración, todo funciona como antes.
+
+**Cómo verlo.** `go run ./fase2/cmd/arranque -config fase2/config.directorio.json` levanta tres directorios, el origen, tres bordes y cuatro clientes. En `logs/` hay que buscar `registra`, `lista_viva` y `nodo_retirado`. Para preguntar el DNS: `dig @127.0.0.1 -p 8151 cdn.ejemplo.com`.
+
+## Cómo sabe el lector qué archivos hay: `indice.txt` (26 dic)
+
+El origen guarda un archivo más, `indice.txt`, con un nombre por línea. Cada vez que se crea o se borra un archivo, lo reescribe y le sube la versión. Para la caché es un archivo cualquiera: el borde lo guarda, lo sirve como `hit`, y cuando el origen avisa que cambió, lo vuelve a pedir.
+
+Por eso no hizo falta tocar el borde, y por eso la lista aguanta los mismos fallos que un archivo: si muere el primario, el respaldo tiene la misma lista; si no hay nadie arriba, el borde entrega la que tenía mientras dure `STALE_LIMIT`.
+
+Modificar un archivo no cambia la lista, porque la lista solo trae nombres. Nadie puede publicar `indice.txt`: el origen responde `400`.
+
+La demo (`go run ./fase2/cmd/demo`) lo enseña todo junto: un lector que solo conoce `cdn.ejemplo.com` pide la lista y un archivo cada segundo, mientras el guion mata el borde cercano, el primario y dos directorios. Al final dice cuántos pedidos fallaron; tienen que ser cero.
