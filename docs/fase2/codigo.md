@@ -63,6 +63,7 @@ fase2/
   config.json           configuración de ejemplo (3 bordes, 4 clientes)
   config.directorio.json  la de ejemplo más tres directorios (26 dic)
   config.respaldo.json  la de ejemplo más el respaldo en 127.0.0.1:8110 y su carpeta (28 dic)
+  config.docker.ciudades.json  para Docker: respaldo, tres directorios con DNS en el 53 y dos bordes en el 80, uno por ciudad (28 dic)
   config.docker.json    mismas piezas, IP de la red Docker 172.28.0.0/16 y volumen escrito (F2-R15)
 Dockerfile              una imagen, un proceso por contenedor: origen o borde (F2-R15)
 docker/entrada.sh       elige origen o borde; pone P20_ESCUCHA=0.0.0.0; no resuelve nombres
@@ -1714,4 +1715,46 @@ Están en `fase2/transporte/plazo_test.go`. Las pedía la revisión de F2-R02: l
 | `TestIPLocalHacia` | Pregunta la IP de salida hacia un oyente en `127.0.0.1` y hacia un nombre. | `127.0.0.1`; el oyente no recibe ninguna conexión; el nombre da `ErrDireccion`. | El nodo puede anunciar su IP real sin mandar nada al destino, y sin resolver nombres. |
 
 `go test -race -count=3 ./fase2/transporte` pasó el 28 dic. Qué hace el código que se corrió: `RenovarPlazo` vuelve a poner el plazo de la conexión contado desde ahora; `IPLocalHacia` abre un UDP hacia el destino y lee la dirección local que eligió el sistema. Por qué el `ok` lo demuestra: la misma prueba, sin la llamada a `RenovarPlazo`, exige el `timeout`; si la función no hiciera nada, el caso con renovación fallaría igual que el otro.
+
+### Corridas en Docker (28 dic): F2-R15, F2-J16, F2-J09, F2-S19, F2-S20 y F2-J17
+
+Las hizo Samy en su máquina (Docker Desktop 29.10.2, `linux/arm64`). Hasta ese día no tenía Docker. La imagen es la de F2-R15, sin cambios: `docker build -t p20:f2 .` (44 MB). Un `docker run` por nodo, sin compose.
+
+**Configuración.** `fase2/config.docker.ciudades.json`, montada como `/app/fase2/config.json`. Una red de Docker, `docker network create --subnet 172.28.0.0/16 p20`. Dentro de ella cada ciudad es un `/24` (`red_bits` 24): `172.28.1.0/24` es la ciudad A, con `borde-1` en `172.28.1.21:80`, y `172.28.2.0/24` es la ciudad B, con `borde-2` en `172.28.2.22:80`. El origen está en `172.28.0.10`, el respaldo en `172.28.0.11` y los tres directorios en `172.28.0.31` a `.33`, con el DNS en el puerto 53. Por qué una red con dos `/24` y no dos redes de Docker: está en `docs/fase2/decisiones.md`, entrada del 28 dic «Docker: las dos ciudades son dos `/24` de una red enrutada».
+
+```text
+docker run -d --restart=no --name directorio-1 --network p20 --ip 172.28.0.31 \
+  -v "$PWD/fase2/config.docker.ciudades.json:/app/fase2/config.json:ro" -v "$PWD/logs:/app/logs" \
+  p20:f2 directorio -nombre directorio-1 -config fase2/config.json
+docker run -d --restart=no --name origen --network p20 --ip 172.28.0.10 -p 8000:8000 \
+  (los mismos -v, más contenido, contenido-respaldo y volumen) p20:f2 origen -config fase2/config.json
+docker run -d ... --name respaldo --ip 172.28.0.11 -p 8010:8010 ... p20:f2 origen -rol respaldo -config fase2/config.json
+docker run -d ... --name borde-1 --ip 172.28.1.21 ... p20:f2 borde -nombre borde-1 -config fase2/config.json
+docker run -d ... --name borde-2 --ip 172.28.2.22 ... p20:f2 borde -nombre borde-2 -config fase2/config.json
+
+# un lector de la ciudad A, con nuestro DNS:
+docker run --rm --network p20 --ip 172.28.1.50 --dns 172.28.0.31 --entrypoint wget p20:f2 \
+  -q -S -O - http://cdn.ejemplo.com/apunte.txt
+```
+
+Con `--dns`, el resolver de Docker reenvía la pregunta a nuestro directorio desde la IP del contenedor, así que el DNS ve de qué ciudad viene. Los contenedores anotan la hora en UTC.
+
+| Casilla | Qué se hizo | Qué salió | Qué queda demostrado |
+| --- | --- | --- | --- |
+| F2-R15 | Con `config.docker.json`: origen y tres bordes. `GET` por el puerto publicado del host y desde dentro de la red; `PUT` y `GET` de un binario con `0x00` y `0xff`; `docker stop` y `start` de `borde-1`. | `miss` y luego `hit`; los tres bordes contestan `200`; el binario vuelve igual; al volver, `carga_volumen copias=1` y `hit`. | La imagen arranca los dos roles, el puerto publicado llega al proceso (`P20_ESCUCHA=0.0.0.0`), el cuerpo no se trata como texto y el volumen sobrevive al reinicio. |
+| F2-J16, respaldo apagado | `docker stop respaldo`; alta de `nuevo.txt`, cambio de `apunte.txt` y borrado de `apunte-2.txt` en el primario; `docker start respaldo`. | Los tres cambios responden `X-Respaldo: sin_respuesta`. Al volver: `pide_bitacora desde=4 lineas=5 archivos=3 aplicado_hasta=9 resultado=al_dia`. El respaldo da `nuevo.txt` v1, `apunte.txt` v2 con cuerpo `dos`, `404` con `X-Version: 2` en el borrado; `apunte-3.txt` no viajó. | La cola pendiente se pide desde `aplicado_hasta` y solo viajan los archivos que cambiaron. Las cinco líneas son los tres cambios más dos de `indice.txt`. |
+| F2-J16, primario apagado | `docker stop origen`; `borde-2`, sin copia, pide `nuevo.txt` dos veces y luego `apunte-3.txt`; `PUT` al respaldo. | Pedido `f3d025`: `timeout destino=siguiente` a los 2 s, `respaldo … responde recurso=nuevo.txt`, `guarda`. Segundo pedido `hit`. `apunte-3.txt`: `primario_apartado destino=respaldo` y respuesta en 3 ms. `PUT`: `403 rechaza`. | El borde lee del respaldo cuando el primario calla, no vuelve a esperar al primario dentro de la ventana, y el respaldo no publica. |
+| F2-J09 y F2-S19 | Un lector en cada ciudad pregunta `cdn.ejemplo.com` y pide `apunte.txt` dos veces. Luego `docker stop borde-1`. | Ciudad A recibe `172.28.1.21, 172.28.2.22`; ciudad B, `172.28.2.22, 172.28.1.21`. Cada una: `miss` y `hit` en su borde; el origen tiene dos líneas `responde`, una por `miss`. Ocho segundos después de parar `borde-1`, la ciudad A recibe solo `172.28.2.22` y `apunte-2.txt` sale de `borde-2` (`miss`, `hit`). | El DNS ordena por la red de quien pregunta, un `hit` no llega al origen, y un borde que deja de latir sale de la respuesta al vencer su concesión de 6 s. |
+| F2-S20 | Un Chromium sin cabeza (`chromedp/headless-shell`, 160.0) en cada ciudad, con `--dns`, abre `http://cdn.ejemplo.com/ciudad.txt` y `…/indice.txt`. Se lee lo que muestra por su puerto de depuración. | Las dos ciudades muestran «Archivo visto desde dos ciudades.»; `borde-1`: `miss` y `hit`; `borde-2`: `miss`; el origen, dos `responde`. `indice.txt` lista los cuatro nombres. | El navegador no nombra al borde: abre el nombre, sin puerto, y el archivo llega del borde de su ciudad. |
+| F2-S20, borde apagado | `docker stop borde-1` y el navegador de A pide enseguida, dentro de la concesión. | La página sale igual, servida por `borde-2` (`hit`). El directorio no anota ninguna pregunta nueva de ese navegador. | Chromium guarda la respuesta DNS más que el TTL de 1 s y, como tiene dos IP, prueba la segunda. `wget`, que solo prueba la primera, falla en ese mismo momento («Host is unreachable»). |
+| F2-J17, 1,1 GB sin sitio | `timeout_segundos` 60. `PUT` de 1 153 433 600 bytes y dos `GET` a `borde-1` (capacidad 160). | `miss` las dos veces, mismo SHA-256, `no_guarda causa=no_cabe bytes=1153433600`; `apunte.txt` sigue en `hit`. | Un cuerpo mayor que la caché se entrega entero y no expulsa lo que había. |
+| F2-J17, 1,1 GB con sitio | `borde-2` con `P20_CAPACIDAD=1300000000`; dos `GET`; `docker stop` y `start`; otro `GET`. | `miss` y `guarda`; `hit` con el mismo SHA-256; al volver `carga_volumen copias=1`, `reconcilia … resultado=misma` y `hit` tras revalidar. | El cuerpo de 1 GB cabe, se guarda en el volumen y vuelve tras un reinicio. |
+
+**Lo que estas corridas mostraron y no se veía con procesos locales:**
+
+- Un contenedor parado da `timeout`, no `nodo_caido`. Su IP deja de existir, nadie rechaza la conexión, y el intento agota el plazo. Con procesos en `127.0.0.1` el puerto cerrado contesta al instante.
+- Memoria con el archivo de 1,1 GB. Picos medidos con `docker stats`: origen 6,9 GiB, borde sin sitio 6,5 GiB, borde con sitio 9,3 GiB. Con la máquina virtual de Docker en 8 GiB el kernel mató al origen en el segundo `GET` (`OOMKilled=true`), y con 16 GiB mató una vez al borde y otra al origen. La corrida de la tabla pasó con 16 GiB y un tope al recolector de Go (`-e GOMEMLIMIT=3GiB` en el origen, `4GiB` en el borde): picos de 4,0 y 6,9 GiB. La causa es que el cuerpo viaja como un solo mensaje en memoria y se copia varias veces: `transporte.Recibir` lo lee entero, `protocolo.LeerCuerpo` lo vuelve a juntar con `io.ReadAll`, el borde lo clona para guardarlo y otra vez para entregarlo, y `transporte.Enviar` lo copia al marco. Además el volumen lo escribe en base64 dentro de `mapa.json` (1,54 GB para 1,1 GB).
+- La revalidación de ese archivo tardó 7 s aunque la respuesta no lleva cuerpo.
+
+Por qué estas corridas demuestran lo que dicen: cada fila se lee en `logs/` por `pedido_id`, y el nodo que debía quedar fuera no tiene línea de ese pedido (el origen en un `hit`, el primario cuando contesta el respaldo, `borde-1` cuando está parado).
 

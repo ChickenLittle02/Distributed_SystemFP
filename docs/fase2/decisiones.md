@@ -789,3 +789,25 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Implementa: Samy (redacción)
 - Revisa: Rubén (pendiente). Samy la leyó al escribirla.
 
+### 2026-12-28 — Docker: las dos ciudades son dos `/24` de una red enrutada
+
+- Qué se decidió: la prueba de dos ciudades (F2-J09) usa una sola red de Docker, `172.28.0.0/16`, y cada ciudad es un `/24` dentro de ella. El DNS escucha en el puerto 53 y los bordes en el 80, para que el navegador abra `http://cdn.ejemplo.com/<recurso>` sin puerto. La configuración es `fase2/config.docker.ciudades.json`; `config.docker.json` no cambia.
+- Alternativa descartada: dos redes de Docker, una por ciudad. Docker aísla una red de otra. El lector de la ciudad A no podría llegar al borde de la ciudad B, y F2-J09 pide justo eso cuando el borde propio cae. Además cada nodo anuncia una sola dirección, y un origen conectado a las dos redes tendría dos.
+- Por qué: internet enruta entre ciudades. Lo que distingue a una ciudad es el prefijo de la IP, que es lo que el DNS ya compara (`red_bits`).
+- Qué se comprobó de la decisión «El DNS vive en el directorio y da varias IP» (26 dic): Chromium no volvió a preguntar al DNS después de parar el borde de su ciudad, aunque el TTL es 1 s, y sirvió la página desde la segunda IP. Con una sola IP, como decía F2-S19, ese lector se queda sin servicio hasta que su navegador vuelva a preguntar.
+- Qué no resuelve: dentro de los 6 s de concesión el DNS sigue dando primero la IP del borde parado. Un cliente que solo prueba la primera (`wget`) falla en esa ventana.
+- Dónde está en el código: `fase2/config.docker.ciudades.json`; la corrida, en `docs/fase2/codigo.md`, «Corridas en Docker (28 dic)».
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
+
+### 2026-12-28 — Límite: un archivo de 1 GB pide varios GiB de memoria en cada nodo
+
+- Qué se encontró: en la corrida de F2-J17 en Docker, un archivo de 1,1 GB llevó al origen a 6,9 GiB y al borde que lo guarda a 9,3 GiB. Con 8 GiB para Docker el kernel mató al origen (`OOMKilled`).
+- Por qué pasa: el cuerpo viaja como un solo mensaje en memoria (entrada del 20 dic «Una imagen, un `docker run` por nodo, y el cuerpo viaja como bytes») y cada capa hace su copia: `transporte.Recibir`, `protocolo.LeerCuerpo` con `io.ReadAll`, `clonar` en el borde al guardar y al entregar, y el marco de `transporte.Enviar`. El volumen lo guarda en base64 dentro de `mapa.json`.
+- Qué se decidió: no se cambia el código en esta fase. Queda escrito como límite, con la receta que sí pasa: `GOMEMLIMIT` en cada nodo y 16 GiB para Docker.
+- Alternativa que lo resolvería: pasar el cuerpo por trozos, de `io.Reader` a `io.Writer`, sin tenerlo entero en memoria, y guardar el cuerpo del volumen en un archivo aparte de `mapa.json`. Toca `transporte` (F2-R02), `protocolo` (F2-S02), el borde (F2-R24) y el origen. No se hace sin acordarlo con Rubén: es su transporte y su volumen.
+- Qué no resuelve: dos pedidos de 1 GB a la vez en el mismo nodo doblan esa memoria.
+- Dónde está en el código: `fase2/transporte/transporte.go` (`Enviar`, `Recibir`), `fase2/protocolo/protocolo.go` (`LeerCuerpo`), `fase2/borde/borde.go` (`clonar`), `fase2/borde/volumen.go`.
+- Implementa: nadie todavía
+- Revisa: Rubén (pendiente)
+
