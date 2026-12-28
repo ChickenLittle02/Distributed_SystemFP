@@ -4,8 +4,10 @@ package protocolo
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,14 +91,41 @@ func TestLeerCuerpoNoRecorta(t *testing.T) {
 	}
 }
 
+// Nadie escucha en esa dirección. El error es nodo_caido y llega enseguida:
+// un intento rechazado tarda milisegundos, así que un Pedir que reintentara
+// con pausas o esperara el plazo entero (2 s) no pasa el tope de 500 ms.
+// Se repite con n = 2, 3 y 4 llamadores a la vez y m = 4 pedidos cada uno.
 func TestNodoCaidoNoReintenta(t *testing.T) {
 	o, _ := transporte.Escuchar("127.0.0.1:0", time.Second)
 	dir := o.Direccion()
 	o.Cerrar()
-	_, err := Pedir(dir, 2*time.Second, "GET", "/a", nil, nil)
-	f, ok := err.(*transporte.Fallo)
-	if !ok || f.Clase != transporte.NodoCaido {
-		t.Fatalf("esperaba nodo_caido, vino %v", err)
+	const plazo, tope, m = 2 * time.Second, 500 * time.Millisecond, 4
+	for _, n := range []int{1, 2, 3, 4} {
+		errs := make(chan string, n*m)
+		var wg sync.WaitGroup
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := 0; j < m; j++ {
+					antes := time.Now()
+					_, err := Pedir(dir, plazo, "GET", "/a", nil, nil)
+					tardo := time.Since(antes)
+					f, ok := err.(*transporte.Fallo)
+					if !ok || f.Clase != transporte.NodoCaido {
+						errs <- fmt.Sprintf("esperaba nodo_caido, vino %v", err)
+					}
+					if tardo > tope {
+						errs <- fmt.Sprintf("tardó %v: reintentó o esperó el plazo", tardo)
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for e := range errs {
+			t.Errorf("n=%d: %s", n, e)
+		}
 	}
 }
 

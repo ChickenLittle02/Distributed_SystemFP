@@ -40,7 +40,21 @@ var (
 	carpeta = "logs"
 	// consola es donde se repite cada línea; nil la silencia (pruebas).
 	consola io.Writer = os.Stdout
+	// quejas es donde se dice que una línea no llegó al .log.
+	quejas io.Writer = os.Stderr
+	fallos int
 )
+
+// Fallos dice cuántas líneas no se pudieron guardar en el .log desde que
+// arrancó el proceso.
+//
+// Entra: nada. Sale: la cuenta.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
+func Fallos() int {
+	mu.Lock()
+	defer mu.Unlock()
+	return fallos
+}
 
 // Configurar fija la carpeta del historial.
 //
@@ -70,6 +84,9 @@ func Consola(w io.Writer) {
 // Sale: la línea escrita, sin salto de línea final.
 // Si el otro nodo no contesta: no aplica, esta función no habla con nadie.
 // Un cerrojo hace que las líneas de varias goroutines no se mezclen.
+// Si el .log no se puede abrir o escribir, la línea sale igual por la
+// consola, el fallo se dice por stderr («registro_fallo») y Fallos lo
+// cuenta. El nodo sigue atendiendo.
 func Registrar(nodo, pedidoID, operacion string, datos ...Dato) string {
 	partes := []string{time.Now().Format("15:04:05.000"), nodo, "pedido=" + pedidoID, operacion}
 	for _, d := range datos {
@@ -79,14 +96,31 @@ func Registrar(nodo, pedidoID, operacion string, datos ...Dato) string {
 
 	mu.Lock()
 	defer mu.Unlock()
-	_ = os.MkdirAll(carpeta, 0o755)
-	f, err := os.OpenFile(filepath.Join(carpeta, nodo+".log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err == nil {
-		_, _ = f.WriteString(linea + "\n")
-		_ = f.Close()
+	if err := escribir(filepath.Join(carpeta, nodo+".log"), linea); err != nil {
+		fallos++
+		if quejas != nil {
+			_, _ = fmt.Fprintf(quejas, "registro_fallo nodo=%s error=%q linea=%q\n", nodo, err.Error(), linea)
+		}
 	}
 	if consola != nil {
 		_, _ = fmt.Fprintln(consola, linea)
 	}
 	return linea
+}
+
+// escribir agrega la línea al archivo y devuelve el primer error: crear la
+// carpeta, abrir, escribir o cerrar.
+func escribir(ruta, linea string) error {
+	if err := os.MkdirAll(filepath.Dir(ruta), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(ruta, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(linea + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

@@ -5,6 +5,10 @@
 // Recibir lee un mensaje. El plazo cubre ese intento entero. Si la
 // conexión se corta o el plazo vence, se devuelve el fallo y no se vuelve
 // a marcar ni se reenvía.
+// Quien atiende puede volver a contar su plazo antes de responder
+// (RenovarPlazo): lo que tardó en decidir no se le quita al envío.
+// IPLocalHacia dice con qué IP sale este nodo hacia un destino, para
+// anunciarla al directorio; abre un UDP y no manda nada.
 //
 // No hace: no cifra, no resuelve nombres, no sigue redirecciones, no lee
 // HTTP_PROXY, no elige borde, no reintenta y no interpreta el mensaje. Los

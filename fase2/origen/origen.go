@@ -318,6 +318,14 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	_, _ = w.Write(datos)
 }
 
+// put atiende PUT /<recurso> en el primario.
+//
+// Entra: la petición con el cuerpo, el pedido_id y el nombre. Sale: 200 con
+// X-Version, X-Bordes-Avisados y X-Respaldo; 413 si el cuerpo pasa el tope;
+// 500 si no se pudo escribir el archivo (nada cambió) o el estado (cambió y
+// se avisó, pero no sobrevive a un reinicio).
+// Si el otro nodo no contesta: el aviso y la réplica lo anotan y la
+// publicación responde igual.
 func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso string) {
 	cuerpo, err := protocolo.LeerCuerpo(r.Body, maxCuerpo)
 	if err != nil {
@@ -350,9 +358,11 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
 	o.mu.Unlock()
 	if err != nil {
+		// El archivo y la versión en memoria ya cambiaron: el aviso sale
+		// igual, para que ningún borde siga dando la copia anterior como
+		// fresca. Quien publicó recibe 500 porque el cambio no sobrevive a
+		// un reinicio.
 		registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
-		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
-		return
 	}
 
 	registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "PUT"), registro.D("seq", linea.Seq))
@@ -363,14 +373,27 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
+	if err != nil {
+		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 }
 
+// delete atiende DELETE /<recurso> en el primario.
+//
+// Entra: el pedido_id y el nombre. Sale: 200 con la versión del borrado, o
+// 404 file_doesnt_exist si no estaba (anota responde y no avisa).
+// Si el otro nodo no contesta: igual que put.
 func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	o.mu.Lock()
 	_, _, existe := o.leer(recurso)
 	if !existe {
 		o.mu.Unlock()
+		// Mismo historial que un GET de un nombre ausente: no cambia nada y
+		// no avisa a nadie, pero el pedido deja su línea.
+		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso),
+			registro.D("resultado", protocolo.FileDoesntExist), registro.D("metodo", "DELETE"))
 		w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -389,9 +412,11 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
 	o.mu.Unlock()
 	if err != nil {
+		// El archivo y la versión en memoria ya cambiaron: el aviso sale
+		// igual, para que ningún borde siga dando la copia anterior como
+		// fresca. Quien publicó recibe 500 porque el cambio no sobrevive a
+		// un reinicio.
 		registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
-		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
-		return
 	}
 
 	registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", version), registro.D("metodo", "DELETE"), registro.D("seq", linea.Seq))
@@ -402,6 +427,10 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
+	if err != nil {
+		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 }
 

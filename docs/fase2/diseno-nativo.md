@@ -18,6 +18,17 @@ Todo es HTTP/1.1 en claro (`cifrado = false`). El recurso va en la ruta, la vers
 | primario → respaldo, por el canal | `POST /_replica/<recurso>`, con el archivo salvo en un borrado | `X-Pedido-Id`, `X-Seq`, `X-Version`, `X-Hash` y `X-Borrado` | `200` con `X-Replica: aplicado` o `duplicado`; `409` con `X-Replica: hueco`; `400` si el hash no es el del cuerpo |
 | respaldo → primario, por el canal | `GET /_bitacora` | `X-Pedido-Id` y `X-Desde` (su `aplicado_hasta`) | `200` con JSON: `seq_actual` y las líneas posteriores (`seq`, recurso, versión, hash, borrado) |
 
+Mensajes que añadió el 26 dic (nota del 28 dic). Los tres primeros solo existen si la configuración trae `directorios`; el último existe siempre.
+
+| Quién → quién | Mensaje | Cabeceras o campos que van | Respuestas |
+| --- | --- | --- | --- |
+| cada nodo → cada directorio, por el canal, cada 2 s | `POST /_latido/<nombre>`, con JSON: rol, direcciones y encarnación | — | `200` con la foto (`completa` y la lista de nodos vivos); `409` si ese nombre ya late con una encarnación mayor; `400` si el cuerpo no es válido |
+| cualquier nodo → directorio, por el canal | `GET /_nodos` | — | `200` con la misma foto en JSON |
+| lector → directorio, por UDP (DNS, RFC 1035) | pregunta `A` de `cdn.ejemplo.com` | el identificador de la pregunta | las IP de los bordes vivos que atienden en `puerto_lector`, primero las de la red de quien pregunta, TTL 1 s; `NXDOMAIN` para otro nombre; `SERVFAIL` si no hay bordes |
+| lector → borde | `GET /indice.txt` | las de cualquier `GET` | la lista de nombres, uno por línea; es un recurso más. `PUT` y `DELETE` de ese nombre en el origen dan `400` |
+
+El DNS es el único mensaje que no es HTTP ni viaja por `transporte` TCP: es un datagrama UDP, abierto también en `fase2/transporte` (`udp.go`). Las decisiones están en `docs/fase2/decisiones.md`, entradas del 26 dic «Directorio propio de nodos vivos», «El DNS vive en el directorio y da varias IP» y «La lista de archivos es un recurso, `indice.txt`».
+
 Reglas que fija el protocolo:
 
 - **El cuerpo es el archivo tal cual.** No hay JSON ni un formato propio alrededor del archivo: HTTP ya lo delimita con `Content-Length`. Ray hacía esa serialización solo. El tope es 2 GiB y un cuerpo mayor se rechaza; no se recorta (entrada del 20 dic «Una imagen, un `docker run` por nodo, y el cuerpo viaja como bytes»). La única respuesta en JSON es la de `/_bitacora`, que no lleva archivos.
@@ -113,6 +124,7 @@ Cada proceso guarda solo lo suyo. Nadie lee la memoria de otro: lo que un nodo s
 | Copias, orden LRU, marcas, avisos vistos y bajadas en curso | Cada borde y la intermedia: memoria; si hay `volumen`, también `mapa.json` | Solo ese nodo | El lector (el borde) o el borde de abajo (la intermedia) |
 | Orden de los bordes y castigo de 10 s | Proceso del cliente | El selector de ese cliente | Ese mismo cliente |
 | Lista de miembros y plazos | `fase2/config.json` | Nadie en caliente: se edita el archivo y se reinicia | Todos los programas, al arrancar |
+| Lista viva de nodos, solo con `directorios` (nota del 28 dic) | Cada directorio, en memoria: nombre, rol, direcciones, encarnación y vencimiento de la concesión. Cada nodo guarda su última lista (`fase2/miembros`). | El nodo dueño de cada entrada, al latir cada 2 s; el directorio la borra a los 6 s sin latido. No se escribe en disco. | Origen, bordes y cliente, en cada pedido o aviso |
 | Historial | `logs/<nodo>.log` y la consola de ese proceso | Solo ese nodo, por `registro.Registrar` | Quien lee los logs |
 
 **El primario es dueño de la versión de referencia.** Un recurso es su nombre en `contenido/` (sección 2). La versión es un entero que empieza en 1 y sube con cada `PUT`, cada `DELETE` y cada cambio de hash en disco. Esa tabla, el hash, `seq` y la bitácora se escriben en `.estado.json` en cada cambio y se leen al arrancar (entrada del 21 dic «La versión, el hash y la bitácora del origen viven en `.estado.json`»). Un reinicio no vuelve a numerar desde 1. Quien publica habla solo con el primario: el borde responde `405` y el respaldo `403` (`docs/contrato.md`, «Quién publica»). El origen no guarda copias de caché, no aplica TTL y no aplica `STALE_LIMIT`.

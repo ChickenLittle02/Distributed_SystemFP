@@ -24,6 +24,11 @@ import (
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
 )
 
+// Nombres fijos de la corrida F2-J01.
+//
+// Entra: no aplica. Sale: los dos nodos del historial, el pedido_id y la
+// línea por defecto.
+// Si el otro nodo no contesta: no aplica; son constantes.
 const (
 	// NombreEscucha es el nodo que espera la línea (logs/j01-escucha.log).
 	NombreEscucha = "j01-escucha"

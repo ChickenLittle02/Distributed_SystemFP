@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -202,6 +203,22 @@ func (c *Config) Validar() error {
 			return fmt.Errorf("borde mal definido o repetido: %q", b.Nombre)
 		}
 		vistos[b.Nombre] = true
+		if !ipLiteral(b.Direccion) || !ipLiteral(b.Canal) {
+			return fmt.Errorf("borde %q: direccion y canal son IP literal y puerto", b.Nombre)
+		}
+	}
+	// Ninguna dirección es un nombre: si lo fuera, el resolver de la
+	// biblioteca elegiría la IP y no este código.
+	for campo, dir := range map[string]string{
+		"origen_http": c.OrigenHTTP, "origen_canal": c.OrigenCanal, "siguiente": c.Siguiente,
+		"respaldo": c.Respaldo, "respaldo_http": c.RespaldoHTTP,
+	} {
+		if dir != "" && !ipLiteral(dir) {
+			return fmt.Errorf("%s tiene que ser IP literal y puerto: %q", campo, dir)
+		}
+	}
+	if c.RespaldoHTTP != "" && c.Respaldo == "" {
+		return errors.New("respaldo_http pide también respaldo, que es su canal")
 	}
 	for _, d := range c.Directorios {
 		if _, err := netip.ParseAddrPort(d.Canal); d.Nombre == "" || err != nil || vistos[d.Nombre] {
@@ -220,7 +237,9 @@ func (c *Config) Validar() error {
 // ParaRespaldo copia la configuración para el proceso del respaldo.
 //
 // Entra: nada. Sale: una copia cuyo Contenido es respaldo_contenido (si no
-// está vacía). Error si no hay canal del respaldo.
+// está vacía). Error si no hay canal del respaldo, o si el respaldo tiene
+// la misma IP que el primario y quedaría escribiendo en la misma carpeta:
+// contenido/ no se comparte entre los dos procesos.
 // Si el otro nodo no contesta: no aplica.
 func (c *Config) ParaRespaldo() (*Config, error) {
 	if c.Respaldo == "" {
@@ -230,7 +249,23 @@ func (c *Config) ParaRespaldo() (*Config, error) {
 	if c.RespaldoContenido != "" {
 		cp.Contenido = c.RespaldoContenido
 	}
+	if mismoHost(c.Respaldo, c.OrigenCanal) && filepath.Clean(cp.Contenido) == filepath.Clean(c.Contenido) {
+		return nil, errors.New("primario y respaldo están en la misma máquina: respaldo_contenido tiene que ser otra carpeta")
+	}
 	return &cp, nil
+}
+
+// ipLiteral dice si dir es IP y puerto, sin nombre que resolver.
+func ipLiteral(dir string) bool {
+	_, err := netip.ParseAddrPort(dir)
+	return err == nil
+}
+
+// mismoHost dice si dos direcciones tienen la misma IP.
+func mismoHost(a, b string) bool {
+	x, errA := netip.ParseAddrPort(a)
+	y, errB := netip.ParseAddrPort(b)
+	return errA == nil && errB == nil && x.Addr() == y.Addr()
 }
 
 // Plazo es el timeout de un intento hacia otro nodo.

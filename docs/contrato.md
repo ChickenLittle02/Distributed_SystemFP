@@ -8,7 +8,7 @@ El cliente es un programa del sistema, un proceso distinto del origen y de los b
 
 El cliente crea el `pedido_id`, pide un recurso por su nombre y recibe la respuesta. No guarda la caché, no numera versiones y no aplica `STALE_LIMIT`.
 
-El cliente no elige el borde. Pide el recurso. La selección, que vive junto al cliente, escoge la fuente (un borde o el origen). El historial anota esa fuente en la línea `solicitud`, como `fuente=borde-1`. Eso es el resultado de la selección, no un dato que el cliente envíe.
+El cliente no elige el borde. Pide el recurso. La selección, que vive junto al cliente, escoge la fuente entre los bordes. El cliente no habla con el origen: si ningún borde entrega, el resultado es `rechaza` (`docs/fase2/decisiones.md`, «El cliente solo habla con bordes»; hasta el 28 dic esta frase decía «un borde o el origen»). El historial anota esa fuente en la línea `solicitud`, como `fuente=borde-1`. Eso es el resultado de la selección, no un dato que el cliente envíe.
 
 ## Pedido
 

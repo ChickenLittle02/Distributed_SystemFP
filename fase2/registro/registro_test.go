@@ -47,3 +47,56 @@ func TestLineasNoSeMezclan(t *testing.T) {
 		}
 	}
 }
+
+// Si el .log no se puede escribir, la línea sale igual por la consola, el
+// fallo se dice por stderr con la línea y Fallos lo cuenta. Con n = 2, 3 y
+// 4 goroutines y m = 4 líneas cada una, cada línea perdida queda contada.
+func TestFalloDeEscrituraSeVe(t *testing.T) {
+	dir := t.TempDir()
+	// Un archivo donde debería ir la carpeta: MkdirAll falla.
+	tapa := filepath.Join(dir, "logs")
+	if err := os.WriteFile(tapa, []byte("no soy una carpeta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	Configurar(tapa)
+	var pantalla, queja strings.Builder
+	Consola(&pantalla)
+	mu.Lock()
+	quejas = &queja
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		quejas = os.Stderr
+		mu.Unlock()
+		Consola(nil)
+	})
+
+	antes := Fallos()
+	total := 0
+	for _, n := range []int{2, 3, 4} {
+		var wg sync.WaitGroup
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := 0; j < 4; j++ {
+					Registrar("origen", "p1", "responde", D("recurso", "a.txt"))
+				}
+			}()
+		}
+		wg.Wait()
+		total += n * 4
+	}
+	if got := Fallos() - antes; got != total {
+		t.Fatalf("fallos contados: %d, quería %d", got, total)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Count(queja.String(), "registro_fallo nodo=origen") != total ||
+		!strings.Contains(queja.String(), "pedido=p1 responde recurso=a.txt") {
+		t.Fatalf("stderr: %q", queja.String())
+	}
+	if strings.Count(pantalla.String(), "origen pedido=p1 responde recurso=a.txt") != total {
+		t.Fatalf("la consola perdió líneas: %q", pantalla.String())
+	}
+}

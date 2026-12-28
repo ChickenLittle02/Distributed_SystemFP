@@ -62,6 +62,7 @@ fase2/
   cmd/origen, cmd/borde, cmd/cliente, cmd/directorio, cmd/demo, cmd/arranque, cmd/linea, cmd/j01, cmd/j02, cmd/j03, cmd/j04, cmd/j05, cmd/j10, cmd/j13   ejecutables
   config.json           configuración de ejemplo (3 bordes, 4 clientes)
   config.directorio.json  la de ejemplo más tres directorios (26 dic)
+  config.respaldo.json  la de ejemplo más el respaldo en 127.0.0.1:8110 y su carpeta (28 dic)
   config.docker.json    mismas piezas, IP de la red Docker 172.28.0.0/16 y volumen escrito (F2-R15)
 Dockerfile              una imagen, un proceso por contenedor: origen o borde (F2-R15)
 docker/entrada.sh       elige origen o borde; pone P20_ESCUCHA=0.0.0.0; no resuelve nombres
@@ -1620,3 +1621,97 @@ Con procesos separados en una máquina, `timeout_segundos` 2 y copias v1 vencida
 | `404` retenido hasta después de guardar v1 | no se midió | los dos pedidos siguientes, `hit` de v1 |
 
 `go vet ./...` y `go test -race ./...` pasan. No se corrió en Docker.
+
+## Cierre de observaciones y revisiones, corrida del 28 dic
+
+- Qué es: los cambios que cierran las observaciones de Rubén sobre el código de Samy, las pruebas abarcadoras del 21 dic, y las corridas con las que Samy revisó el trabajo de Rubén.
+- Dónde: `fase2/registro/registro.go`, `fase2/origen/origen.go`, `fase2/config/config.go`, `fase2/config.respaldo.json`, y las pruebas `fase2/origen/abarcadoras_test.go`, `fase2/cliente/abarcadora_test.go`, `fase2/config/respaldo_test.go`, más las añadidas en `registro_test.go` y `protocolo_test.go`.
+- Qué hace: `Registrar` dice por `stderr` (`registro_fallo`) y cuenta en `Fallos()` cada línea que no llegó al `.log`. El `DELETE` de un nombre ausente anota `responde ... metodo=DELETE`. Si `.estado.json` no se puede guardar, el aviso y la réplica salen igual y la respuesta es `500`. `Validar` exige IP literal en todas las direcciones; `ParaRespaldo` no deja que primario y respaldo compartan carpeta en la misma IP.
+- Por qué: entradas del 28 dic en `docs/fase2/decisiones.md`: «El fallo de escritura del historial se ve y no detiene el nodo», «Observaciones de Rubén sobre el origen: qué cambió y qué queda como límite» y «Toda dirección es una IP literal, y el respaldo no comparte carpeta en la misma máquina».
+- Para qué se usa: cerrar F2-S01, S02, S04, S06 a S09 y S21 a S23, y dar a F2-J16 y F2-J17 su parte sin Docker.
+- Qué no hace: no cambia el borde ni el transporte de Rubén. No corre nada en Docker.
+
+### Qué comprueban las pruebas
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `registro` `TestFalloDeEscrituraSeVe` | Pone un archivo donde iría la carpeta de logs y registra con n = 2, 3 y 4 goroutines, m = 4 líneas cada una. | 36 fallos contados, 36 líneas `registro_fallo` con la línea perdida, y las 36 líneas en la consola. | El fallo de disco se ve en el momento y el nodo sigue. |
+| `protocolo` `TestNodoCaidoNoReintenta` | `Pedir` a un puerto cerrado con plazo de 2 s; n = 1, 2, 3 y 4 llamadores, m = 4. | `nodo_caido` en menos de 500 ms cada vez. | No hay reintento con pausa ni espera del plazo entero. |
+| `origen` `TestCanalVariosBordesRespuestaRevalidacionYMismoNombre` | Por el canal, n = 2, 3 y 4 bordes, m = 4: cada uno pide su archivo, lo revalida, pide un ausente y pide `comun.txt`, mientras se publica `otro.txt`. | Cada respuesta es la de su pedido; el `304` trae `X-Version` y `X-Misma: si`; cada `pedido_id` tiene exactamente una línea `responde` con su recurso. | F2-S21 y F2-S07 por el canal: ni cruce de archivos ni de `pedido_id`, también con el mismo nombre a la vez. |
+| `origen` `TestCanalRevalidaTrasPutIgualYTrasDelete` | `PUT` del mismo contenido y revalidar con la versión vieja; `DELETE` y revalidar; `DELETE` de un ausente. | `200` con la versión 2 y `X-Misma: no`; `404` con `X-Version: 3`; `404` y una línea `responde ... metodo=DELETE`. | El contrato de la revalidación en los casos que faltaban, y el historial del `DELETE` ausente (F2-S04). |
+| `origen` `TestInvalidacionListaEnteraConTimeout` | n = 2, 3 y 4 bordes que aplican, uno que contesta `202`, uno que acepta y calla, y uno cerrado; `PUT` y `DELETE` con los n bordes leyendo. | `bordes=` solo los n; `perdido=`, `timeout destino=` y `nodo_caido destino=` cada uno con su nodo; la publicación tarda menos de dos plazos. | F2-S06 y F2-S09: la lista entera, las tres causas separadas y un solo intento por destino. |
+| `origen` `TestSiElEstadoNoSeGuardaElAvisoSaleIgual` | Hace fallar la escritura de `.estado.json` y publica. | `500`, `X-Version: 2`, el borde recibe el aviso de la versión 2 y el historial dice `no_persiste`. | Un borde no se queda con la versión anterior como fresca. |
+| `origen` `TestPrimarioYRespaldoConLectoresALaVez` | n = 2, 3 y 4 publicadores con m = 4 cambios, y n bordes leyendo el primario; después se pregunta al respaldo por el canal. | Los almacenes coinciden; `304` con `X-Version` y `X-Misma`; `404` sin `X-Version` de un nombre que nunca existió; `403` a `PUT` y `DELETE`. | F2-S22 y F2-S23 con lectores, y que el respaldo no publica tampoco por el canal. |
+| `cliente` `TestTresBordesUnoCaidoVariosClientes` | Origen real, tres bordes reales, `borde-1` apagado; n = 2, 3 y 4 clientes, m = 4 archivos cada uno. | Todos reciben su archivo de `borde-2`; cada cliente anota `nodo_caido destino=borde-1` una vez; el origen responde 4 veces, una por archivo. | F2-S08 con nodos reales: el selector recuerda, y nadie llega al origen si no es por un borde. |
+| `config` `respaldo_test.go` (cuatro pruebas) | Carga `config.respaldo.json`; prueba la misma carpeta en la misma IP y en otra; cambia cada dirección por un nombre. | El respaldo usa `contenido-respaldo`; misma IP y misma carpeta no arranca; ningún nombre arranca. | Las observaciones (3) y (4) de F2-S22 y la (3) de F2-S08. |
+
+Corrida del 28 dic, desde la raíz: `gofmt -l fase2` sin salida, `go vet ./...` sin salida y `go test -race -count=1 ./...` con `ok` en los 19 paquetes.
+
+Qué hace el código que se corrió: el origen atiende el canal con `CanalHandler`, y las pruebas le hablan con `protocolo.Pedir`, que es lo que usa un borde. Qué comprueban: lo de la tabla. Por qué el `ok` lo demuestra: cada prueba exige el cuerpo, la versión y la línea del historial de cada pedido por separado; si el origen cruzara dos respuestas, reintentara un aviso o dejara pasar un nombre, alguna exigencia fallaría. `-race` no marcó ningún acceso sin cerrojo.
+
+### Corrida del respaldo con el JSON de la entrega (F2-S22, F2-S23 y la parte local de F2-J16)
+
+Procesos reales con `fase2/config.respaldo.json`, sin cambiarlo: `origen -rol primario`, `origen -rol respaldo` y `borde -nombre borde-1`, en una carpeta de trabajo con una copia de `contenido/`.
+
+1. Con el respaldo apagado se crea `nuevo.txt`, se modifica `a.txt` y se borra `apunte-2.txt`; `apunte-3.txt` no se toca. Las tres respuestas traen `X-Respaldo: sin_respuesta` y el historial del origen dice `nodo_caido destino=respaldo` y `replica ... resultado=sin_respuesta`.
+2. Al levantar el respaldo: `pide_bitacora desde=6 lineas=5 archivos=3 aplicado_hasta=11 resultado=al_dia`. Son cinco líneas y no tres porque el alta y la baja mueven también `indice.txt`. `apunte-3.txt` no viaja.
+3. `GET` al HTTP del respaldo (`8010`): `nuevo.txt` versión 1, `a.txt` versión 2 con el cuerpo nuevo, `apunte-2.txt` `404` con `X-Version: 2`. `PUT` al respaldo: `403`.
+4. Con el primario apagado, `borde-1` sin copia pide `nuevo.txt`: `nodo_caido destino=siguiente`, y `guarda recurso=nuevo.txt version=1`; el respaldo anota `responde`. El pedido siguiente, de otro archivo, anota `primario_apartado ... destino=respaldo` y tarda 0,01 s.
+
+Qué demuestra: la corrida simétrica de F2-J16 y su parte de lectura, con el archivo de configuración de la entrega y sin memoria compartida. Lo que la casilla dice de publicar con el primario caído no aplica desde «Un solo escritor». Falta la misma corrida en Docker.
+
+### Prueba manual con el navegador (F2-S05)
+
+Origen y `borde-1` con `fase2/config.json`. En el navegador, `http://127.0.0.1:8001/apunte.txt` muestra «Apunte de prueba para el origen. Version inicial.»; al recargar, lo mismo. `borde-1.log`: `miss`, `pide_origen` y `guarda` en la primera, `hit ... estado=fresca` en la segunda. `http://127.0.0.1:8001/no-existe.txt` da `404`, y `/indice.txt` muestra los tres nombres. Después `cliente -nombre cliente-1 apunte.txt`, cuatro veces: cuatro `hit` de `borde-1`, y el origen no anota otro `GET` de `apunte.txt` (tiene uno solo).
+
+Una cosa que el navegador hace por su cuenta: pide `/favicon.ico`. El borde lo trata como cualquier nombre: `miss`, `404` del origen y marca de ausencia de 10 s, así que los siguientes son `hit estado=ausente` y no llegan al origen.
+
+Qué demuestra: un lector que no es nuestro cliente recibe el archivo con un `GET` normal y el borde anota ese pedido. No es F2-S20: ahí el navegador tiene que resolver `cdn.ejemplo.com` con nuestro DNS, y eso pide cambiar el resolver del sistema.
+
+### Corridas conjuntas repetidas por Samy (F2-J01, J02, J03, J04, J05, J10, J12, J13)
+
+`go run ./fase2/cmd/<corrida> -config fase2/config.json`, una detrás de otra. Las ocho terminaron con salida 0.
+
+| Corrida | Lo que dejó |
+| --- | --- |
+| J01 | `linea=hola-j01` en `j01-envia` y `j01-escucha`, `cifrado=false`, destino `127.0.0.1:8100`. |
+| J02 | `miss=1 hit=4 origen_get=1`; el origen tiene una sola línea `responde`. |
+| J10 | Versión 1, versión 2 tras el reemplazo, `file_doesnt_exist` y `borra` tras el `DELETE`; `borde put=405 delete=405 archivo=j10-v2`. |
+| J13 | `n=3 m=4`; el origen respondió 4 veces (tres archivos, y `apunte-2.txt` también por `borde-1`); ningún cliente recibió el archivo de otro. |
+| J04 | `nodo_caido destino=borde-1` en el cliente; `invalidacion_perdida` en `borde-2`; `invalidar ... bordes=borde-3 perdido=borde-2 sin_respuesta=borde-1`. |
+| J03 | `expulsion recurso=apunte-2.txt politica=LRU`; `miss causa=invalidada`; `revalida ... renovo=si`; `revalida ... renovo=no bajo_otra=si` y versión 3. |
+| J05 | `sirve_obsoleta ... edad_segundos=1 stale_limit=4`; `rechaza causa=supera_limite ... edad_segundos=6`; `sin_respuesta=borde-1`. |
+| J12 | `topologia origen=1 bordes=3 clientes=4 cifrado=false`. |
+
+Qué demuestra: lo que Rubén anotó el 26 dic se repite en otra máquina y con el código de hoy (directorio, índice y los cambios del 28 dic incluidos). Diferencia con sus notas: cada alta o baja deja además una línea `invalidar recurso=indice.txt`.
+
+### Revisión de las pruebas de cierre (F2-J17)
+
+`go test -race -count=1 ./fase2/borde ./fase2/origen` pasó el 28 dic. Cada punto de la casilla y la prueba que lo cubre:
+
+| Punto de F2-J17 | Pruebas |
+| --- | --- |
+| Mismo nombre ausente, copia vencida, el líder cierra | `TestColapsaMismoNombreAusente`, `TestColapsaCopiaVencidaUnSoloGet`, `TestBajadaSigueSiElPrimeroCierra`, `TestHitNoEsperaLaBajadaDeOtro`, `TestVariosBordesAlaVezCadaUnoElSuyo` |
+| Aviso durante la bajada y marca de ausencia | `TestAvisoDuranteBajadaNoGuardaVersionVieja`, `TestMarcaAusenciaNoLlamaAlOrigen`, `TestAvisoBorraMarcaAusencia` |
+| Azar del TTL | `TestAzarTTLGuardaEntre30y33`, `TestAzarTTLRenovar304SumaOtraVez`, `TestTTLDe3SegundosNoSumaAzar` |
+| Intermedia | `TestIntermediaColapsaPaqueteUnSoloGet`, `TestIntermediaCaidaNoSaltaAlOrigen`, `TestIntermediaCaidaDentroDelLimiteSirveObsoleta` |
+| Primario callado, ventana, los dos callados | `TestPrimarioCalladoPideAlRespaldo`, `TestVentanaNoPagaPlazoDelPrimario`, `TestPasadaVentanaPrimarioDeVuelta`, `Test404DelPrimarioNoPruebaRespaldo`, `TestLosDosCalladosEsRechaza`, `TestLosDosCalladosDentroDelLimiteSirveObsoleta` |
+| Bitácora | `TestRespaldoVuelveYPideLaCola`, `TestMismaLineaDosVecesNoDuplica`, y la corrida con procesos de arriba. Con un solo escritor solo queda la simétrica. |
+| Reinicio y volumen | `TestEstadoSobreviveAlReiniciar`, `TestArranqueEscaneaElContenido`, `TestVolumenMismaVersionEsHit`, `TestVolumenVersionMayorNoEsHit`, `TestVolumenBorradoNoEsHit`, `TestSinVolumenArrancaVacio` |
+| Capacidad | `TestCuerpoMayorQueTopeNoGuardaNiExpulsa`, `TestExpulsionPorBytesSacaHastaQueQuepa`, `TestApuntesParCabeYTrioExpulsa` |
+
+El archivo de 1 GB, sin Docker: procesos reales en esta máquina, `timeout_segundos` subido a 60 en una copia del JSON, un binario de 1 153 433 600 bytes de `/dev/urandom`. Con el tope de 160 bytes: tres `GET` por `borde-1`, los tres `miss` con `no_guarda causa=no_cabe bytes=1153433600 capacidad=160`, y `apunte.txt` siguió en `hit` (la caché no se vació). Con `P20_CAPACIDAD=1300000000`: el primer `GET` fue `miss` y `guarda ... bytes=1153433600`, el segundo `hit`, los dos con el mismo SHA-256 que el archivo subido, y el origen no anotó otro `GET`.
+
+Qué demuestra y qué no: el cuerpo de más de 1 GB cruza origen, transporte, borde y HTTP sin recortarse ni tratarse como texto, con y sin sitio en la caché. No demuestra nada de la imagen: en Docker sigue sin correrse. Con el plazo de 2 s de la entrega ese archivo no cruza; hay que subir `timeout_segundos`. En una de las corridas, dos `GET` seguidos terminaron en `nodo_caido destino=siguiente` sin causa anotada y no se pudo reproducir en seis corridas más; está en la entrada de decisiones del 28 dic «Revisión de Samy del trabajo de Rubén y de las corridas conjuntas».
+
+### Pruebas de `RenovarPlazo` e `IPLocalHacia` (28 dic)
+
+Están en `fase2/transporte/plazo_test.go`. Las pedía la revisión de F2-R02: las dos funciones entraron el 26 dic sin prueba propia.
+
+| Prueba | Qué hace | Qué tiene que salir | Qué queda demostrado |
+| --- | --- | --- | --- |
+| `TestRenovarPlazoDejaResponderTrasDecidirTarde` | El oyente tiene un plazo de 150 ms y quien atiende tarda 250 ms en decidir. Se corre sin renovar y renovando, con n = 2, 3 y 4 llamadores y m = 4 pedidos. | Sin renovar, cada `Enviar` de quien atiende falla con `timeout`. Renovando, cada llamador recibe `tarde`. | `RenovarPlazo` es lo que deja contestar a un nodo que gastó su plazo esperando a otro (la intermedia esperando al origen). Sin él la respuesta se pierde. |
+| `TestIPLocalHacia` | Pregunta la IP de salida hacia un oyente en `127.0.0.1` y hacia un nombre. | `127.0.0.1`; el oyente no recibe ninguna conexión; el nombre da `ErrDireccion`. | El nodo puede anunciar su IP real sin mandar nada al destino, y sin resolver nombres. |
+
+`go test -race -count=3 ./fase2/transporte` pasó el 28 dic. Qué hace el código que se corrió: `RenovarPlazo` vuelve a poner el plazo de la conexión contado desde ahora; `IPLocalHacia` abre un UDP hacia el destino y lee la dirección local que eligió el sistema. Por qué el `ok` lo demuestra: la misma prueba, sin la llamada a `RenovarPlazo`, exige el `timeout`; si la función no hiciera nada, el caso con renovación fallaría igual que el otro.
+
