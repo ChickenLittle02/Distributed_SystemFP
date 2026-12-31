@@ -4,6 +4,9 @@
 # (P20_ESCUCHA), para que docker -p alcance el socket. Quien marca a
 # otro nodo usa la IP literal de la configuración. La caché no resuelve nombres.
 # El volumen se monta con -v. El cuerpo viaja como bytes.
+# La imagen copia config.json (127.0.0.1) y config.docker.json
+# (172.28.0.0/16). En la red p20 el docker run monta el de Docker
+# o pasa -config fase2/config.docker.json. Receta: docs/fase2/codigo.md.
 
 FROM golang:1.22-alpine AS build
 WORKDIR /src

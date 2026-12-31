@@ -1,11 +1,14 @@
 // volumen.go vuelca y carga el mapa de la caché (F2-R24).
 //
 // Responsabilidad: escribir mapa.json en cada guarda, expulsión, aviso,
-// hit y marca vencida, y leerlo al arrancar. Reconciliar recorre los
-// nombres contra siguiente, un GET por nombre, un intento, sin
-// X-Version-Local: siguiente manda el archivo y se compara el hash.
-// Si este nodo está pegado al origen y el primario calla, se prueba el
-// respaldo. Si callan, se deja lo cargado y el pase termina.
+// hit y marca vencida, y leerlo al arrancar. Al cargar, el hash se
+// recalcula sobre los bytes; si el JSON trae otro, esa copia no entra.
+// Reconciliar recorre los nombres contra siguiente, un GET por nombre,
+// un intento, sin X-Version-Local: siguiente manda el archivo y se
+// compara el hash. Un 200 con X-Resultado=sirve_obsoleta no confirma
+// la copia: se deja lo cargado. Si este nodo está pegado al origen y
+// el primario calla, se prueba el respaldo. Si callan, se deja lo
+// cargado y el pase termina.
 //
 // No hace: el volumen no atiende pedidos. La caché que sirve sigue en
 // memoria. Sin volumen, el nodo arranca vacío.
@@ -50,6 +53,9 @@ type discoMapa struct {
 
 // cargarVolumen lee mapa.json a memoria. Sin volumen, o sin archivo, no hace nada.
 // Si el archivo no se puede leer, el nodo arranca vacío.
+// El hash se recalcula sobre los bytes. Si el JSON trae un hash y no
+// coincide, esa copia no se carga: los bytes y la huella no hablan
+// del mismo archivo.
 func (b *Borde) cargarVolumen() {
 	if b.volumen == "" {
 		return
@@ -77,6 +83,7 @@ func (b *Borde) cargarVolumen() {
 		}
 	}()
 	vistos := map[string]bool{}
+	var hashMal []string
 	poner := func(nombre string) {
 		d, ok := disco.Copias[nombre]
 		if !ok || vistos[nombre] {
@@ -88,10 +95,14 @@ func (b *Borde) cargarVolumen() {
 			expira: d.Expira, invalidada: d.Invalidada, ausente: d.Ausente,
 		}
 		if !c.ausente {
+			c.hash = sha256.Sum256(c.bytes)
 			if h, err := hex.DecodeString(d.Hash); err == nil && len(h) == 32 {
-				copy(c.hash[:], h)
-			} else {
-				c.hash = sha256.Sum256(c.bytes)
+				var escrito [32]byte
+				copy(escrito[:], h)
+				if escrito != c.hash {
+					hashMal = append(hashMal, nombre)
+					return
+				}
 			}
 		}
 		b.copias[nombre] = b.orden.PushBack(c)
@@ -108,6 +119,11 @@ func (b *Borde) cargarVolumen() {
 	n := len(b.copias)
 	b.mu.Unlock()
 	suelto = true
+	for _, nombre := range hashMal {
+		registro.Registrar(b.nombre, "arranque", "volumen_error",
+			registro.D("causa", "hash"), registro.D("recurso", nombre),
+			registro.D("ruta", ruta))
+	}
 	registro.Registrar(b.nombre, "arranque", "carga_volumen",
 		registro.D("copias", n), registro.D("ruta", ruta))
 }
@@ -186,7 +202,8 @@ func (b *Borde) volcar() {
 // dice que no está (404). Un 304 no confirma la copia: sin cuerpo no
 // hay hash que comparar. Misma versión y mismo hash: la copia se queda;
 // el vencimiento guardado decide si está fresca. Versión mayor, otro
-// hash o un borrado: se tira.
+// hash o un borrado: se tira. Un 200 con X-Resultado=sirve_obsoleta
+// no es autoridad: esa copia no está confirmada. Se deja lo cargado.
 // Si quien contesta es el respaldo y trae menos versión que la copia, o un
 // 404 sin versión, la copia se queda: el respaldo va atrasado.
 // Si el otro nodo no contesta: si este nodo está pegado al origen y el
@@ -234,6 +251,12 @@ pase:
 		}
 		switch resp.Estado {
 		case http.StatusOK:
+			if resp.Cabeceras.Get(protocolo.CabResultado) == protocolo.SirveObsoleta {
+				registro.Registrar(b.nombre, "arranque", "reconcilia",
+					registro.D("recurso", nombre), registro.D("resultado", "sirve_obsoleta"),
+					registro.D("version", v.version))
+				continue
+			}
 			version, mal := strconv.Atoi(resp.Cabeceras.Get(protocolo.CabVersion))
 			hash := sha256.Sum256(resp.Cuerpo)
 			if mal == nil && version == v.version && hash == v.hash && !v.ausente {

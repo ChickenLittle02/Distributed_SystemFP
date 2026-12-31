@@ -13,7 +13,7 @@
 // No hace: no cifra, no resuelve nombres, no sigue redirecciones, no lee
 // HTTP_PROXY, no elige borde, no reintenta y no interpreta el mensaje. Los
 // bytes son opacos: HTTP, la caché y el historial viven en otro paquete.
-// cifrado sigue en false. TLS, si entra, será aquí y todavía no está.
+// cifrado sigue en false.
 package transporte
 
 import (

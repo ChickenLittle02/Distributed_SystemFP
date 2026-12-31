@@ -127,7 +127,7 @@ Este archivo es la fase 1. Las decisiones del diseño nativo están en `docs/fas
 - Qué no resuelve: no cifra ni firma el archivo; solo detecta cambio.
 - Dónde está en el código: `fase1/origen.py`, estado `_versiones` (versión + hash) y `_version_y_bytes`.
 - Implementa: Rubén
-- Revisa: Samy (19 nov). Observaciones de la revisión: de acuerdo; el hash detecta cambio, no integridad ni autenticidad (eso es TLS, el plus). Para la fase 2, no para esta: `_versiones` vive en la memoria del actor; si el origen se reinicia, todo vuelve a versión 1 y un borde con versión 3 verá «otra versión» y bajará una con número menor. En la fase 1 el origen no se reinicia en la corrida y se acepta; en la fase 2 el origen es dueño de la versión de referencia (F2-R09) y tendrá que persistir versión y hash. Por eso el borde compara con igualdad (`copia.version == version_origen`), no con «mayor que»: el origen manda y los números son etiquetas.
+- Revisa: Samy (19 nov). Observaciones de la revisión: de acuerdo; el hash detecta cambio, no integridad ni autenticidad. Para la fase 2, no para esta: `_versiones` vive en la memoria del actor; si el origen se reinicia, todo vuelve a versión 1 y un borde con versión 3 verá «otra versión» y bajará una con número menor. En la fase 1 el origen no se reinicia en la corrida y se acepta; en la fase 2 el origen es dueño de la versión de referencia (F2-R09) y tendrá que persistir versión y hash. Por eso el borde compara con igualdad (`copia.version == version_origen`), no con «mayor que»: el origen manda y los números son etiquetas.
 
 ### 2026-11-16 — Origen como actor Ray
 

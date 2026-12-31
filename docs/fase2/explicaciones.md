@@ -2,7 +2,7 @@
 
 Notas para poder decir, con palabras propias, qué es el `canal` de un nodo, qué significa que los dos canales sean HTTP, cómo un mensaje viaja por `Pedir` / `Servir` sobre `transporte`, qué hacen las pruebas de `fase2/protocolo`, y cómo el origen numera, entrega y publica un archivo. Las revisiones de F2-S02 y F2-S04 (Rubén, 20 dic) usan este texto. El 21 dic se agregaron las notas de Go que hacen falta para leer el borde: pánico, `defer`, slice, `nil`, mapa y struct. El 22 dic se agregó la diferencia entre `:=` y `=`. El mismo día se agregó cuándo entra el colapso de la bajada, y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El 26 dic se agregó por qué las pruebas del mismo nombre ausente y de la bajada invalidada también frenan el origen. El mismo día se agregó por qué la anotación del aviso no baja de versión. El 22 dic se agregó por qué las marcas de ausencia vencidas se purgan al guardar o al volcar. El mismo día se agregó qué es `copias`, qué es una marca sin bytes, por qué ocupa 0 y por qué LRU no la sacaba. El mismo día se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, cuál era el problema, y los códigos HTTP de esta fase. El mismo día se agregó cómo quedó la reconciliación: baja el archivo y compara el hash. El mismo día se agregó qué es `volcar`, por qué hay que llamarlo, por qué un `hit` sin volcar deja mal quién sale primero si después hay que expulsar, y qué significa que `Pedir` saque una marca de ausencia vencida de memoria sin volcar. El mismo día se agregó cómo quedó el punto (2): el `hit` y esa marca llaman a `volcar`.
 
-El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El mismo día se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18. El 26 dic se agregó cómo se levanta la topología de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se agregó F2-J01: un proceso manda una línea a otro y los dos la anotan. El mismo día se agregó por qué tres pruebas del colapso frenan el origen hasta ver a quien se une. El mismo día se agregó F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se agregó F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se agregó F2-J03: el texto congelado de invalidar y de revalidar, y la expulsión vista en el log. El mismo día se agregó qué significa que una invalidación perdida quede en el historial: las tres huellas, qué ve el origen por el socket y por qué existe `PerderAvisos`. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados.
+El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El 30 dic se agregó que un mensaje ilegible no entra en esa regla. El mismo día se agregó que un `503 rechaza` de `siguiente` sí aplica el límite. El mismo día se agregó que al cargar el volumen se recalcula el hash, y que un `sirve_obsoleta` en la reconciliación no tira la copia. El mismo día se agregó que la sección 5 nombra hasta cuándo el primario está apartado. El mismo día se agregó que la sección 7 nombra la copia marcada, las cinco ramas y `respaldo_no_confirma`. El mismo día se agregó que la sección 8 separa el mensaje ilegible del aviso y el del `GET`. El 31 dic se agregó que F2-R17 nombra `arriba()`, prueba el `500` del primario y deja el límite de los 150 ms. El mismo día se agregó que la receta de Docker usa `config.docker.json` y nombra tres ejecutables. El mismo día se agregó que `Recibir` aparta el largo que anuncia el otro lado, y que esa reserva queda como límite. El mismo día se agregó que el aviso no anota un nombre nunca pedido, y que un `X-Version` ilegible no aplica. El mismo día se confirmó F2-S01: si el historial no puede escribir el `.log`, el fallo se ve. El mismo día se confirmó F2-S02: el HTTP de los dos canales, y que un puerto cerrado no reintenta. El mismo día se confirmó F2-S03: la tabla nativa cita el mapa de Ray y no lo copia. El mismo día se confirmó F2-S04: el origen HTTP, y que el `DELETE` de un archivo que no existe deja su línea. El mismo día se confirmó F2-S05: el navegador pide el archivo a un borde fijo. El mismo día se confirmó F2-S06: el aviso de invalidación, y que si el estado no se guarda el aviso sale igual. El mismo día se confirmó F2-S07: la revalidación por HTTP. El mismo día se confirmó F2-S08: el selector de fuente, y que el cliente no habla con el origen. El mismo día se confirmó F2-S09: las pruebas del origen. El mismo día se revisó F2-S10: el diagrama nativo. El mismo día se agregó que el diagrama y el informe finales muestran el sistema de después del 1 de enero. El mismo día, más tarde, se dejó escrito que esas dos piezas van antes de la exposición. El mismo día, más tarde aún, se dejó escrito que el informe final incluye el código de la exposición. El mismo día se revisó F2-S12: el protocolo de la sección 1. El mismo día se revisó F2-S13: la identidad, el `pedido_id` y la lista de la sección 2. El mismo día se revisó F2-S14: reintentos y duplicados de la sección 3. El mismo día se revisó F2-S15: aviso perdido, vuelta y confianza de la sección 4. El mismo día se revisó F2-S19: el DNS de la CDN, y el lector que abre el nombre como un navegador. El mismo día el tablero pide una prueba de agregar y quitar ciudades, si no complica de más. El 30 dic se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18. El 26 dic se agregó cómo se levanta la topología de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se agregó F2-J01: un proceso manda una línea a otro y los dos la anotan. El mismo día se agregó por qué tres pruebas del colapso frenan el origen hasta ver a quien se une. El mismo día se agregó F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se agregó F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se agregó F2-J03: el texto congelado de invalidar y de revalidar, y la expulsión vista en el log. El mismo día se agregó qué significa que una invalidación perdida quede en el historial: las tres huellas, qué ve el origen por el socket y por qué existe `PerderAvisos`. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados.
 
 La fase 1 no se describe aquí. Sus notas están en `docs/explicaciones.md`. El mapa del código nativo es `docs/fase2/codigo.md`. Las decisiones son `docs/fase2/decisiones.md`.
 
@@ -36,6 +36,16 @@ El tablero de F2-S02 pide que el `GET` borde→origen salga por `enviar` / `reci
 - `Servir` es el lado que atiende. `transporte` acepta la conexión, `Servir` lee los bytes, los convierte en una petición HTTP, se la pasa al manejador del origen o del borde, y manda la respuesta otra vez como bytes.
 
 Una conexión lleva un solo mensaje. `Pedir` no usa `http.Client`, así que no reintenta, no lee `HTTP_PROXY` y no sigue un 302. Si el otro nodo no contesta, el error es el de `transporte`: `timeout` o `nodo_caido`.
+
+## Recibir aparta el largo que anuncia el otro lado
+
+`Recibir` lee primero cuatro bytes. Esos cuatro bytes dicen cuántos vienen detrás. Si el número cabe en `MaxMensaje` (2 GiB + 1 MiB), el código pide un hueco de ese tamaño y después lee el cuerpo. Un anuncio de 2 GiB aparta 2 GiB aunque el cuerpo todavía no haya llegado. Si el otro lado se calla, esa memoria queda ocupada hasta que vence el plazo.
+
+Eso queda como límite de esta fase. Bajar el tope impediría el archivo de 1 GB de F2-J17. Leer el cuerpo a trozos evitaría apartar el hueco entero con solo cuatro bytes; ese cambio toca el camino del archivo grande y no entra después del congelado del 23 dic. `Enviar` copia el mensaje entero al marco: es el mismo gasto de memoria que ya está en la entrada del 28 dic «Límite: un archivo de 1 GB pide varios GiB de memoria en cada nodo».
+
+Las pruebas nuevas no cambian ese código. `TestLargoMayorQueMaxMensajeEsErrGrande` anuncia un largo mayor que el tope: `Recibir` devuelve `ErrGrande` y no espera el cuerpo. `TestMarcarSinAceptarEsTimeout` deja un oyente en `127.0.0.1` sin aceptar y con la cola llena: `Marcar` vuelve con `timeout`. Un puerto cerrado da `nodo_caido`; aquí el saludo no se completa.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «Recibir reserva el largo anunciado; queda como límite». La corrida está en `docs/fase2/codigo.md`, sección `fase2/transporte`.
 
 El navegador no pasa por `Pedir`. Abre `http://127.0.0.1:8001/apunte.txt` y `net/http` del borde le contesta. Publicar contra el origen, igual: `curl` contra el puerto `8000`.
 
@@ -113,7 +123,9 @@ Esas pruebas no arrancan el origen ni el borde de verdad. Arman un nodo de menti
 
 Así se comprueba que un mensaje HTTP cruza `Pedir` / `Servir` / `transporte` sin levantar tres procesos. El `canal` real del borde se prueba en `fase2/borde`, mandando `POST /_invalidar/<recurso>` a ese `canal`.
 
-Qué comprueba cada prueba, y la corrida del 20 dic, está en `docs/fase2/codigo.md`, sección `fase2/protocolo`.
+`TestNodoCaidoNoReintenta` cierra el oyente y pide. Hasta el 28 dic solo miraba que el error fuera `nodo_caido`. Un reintento corto, o esperar el plazo entero de 2 s, podía pasar igual. Desde el 28 dic cada `Pedir` tiene que volver en menos de 500 ms. Un puerto cerrado en esta máquina rechaza en milisegundos. Si `Pedir` reintentara o esperara los 2 s, la prueba fallaría.
+
+Qué comprueba cada prueba, y las corridas del 20 y del 31 dic, está en `docs/fase2/codigo.md`, sección `fase2/protocolo`. La confirmación del 31 dic está en `docs/fase2/decisiones.md`, entrada «F2-S02: las dos observaciones del HTTP de los canales quedan cerradas».
 
 ## El origen: versión, `GET`, `PUT` y `DELETE`
 
@@ -130,7 +142,7 @@ Por cada recurso guarda en memoria el número, el hash SHA-256 y si existe. La p
 - Si llegó `X-Version-Local` y coincide: `304`, sin cuerpo, `X-Misma=si`.
 - Si no llegó versión local, o no coincide: `200` con el archivo.
 
-`PUT /apunte.txt` escribe el cuerpo en `contenido/`, sube la versión, avisa (F2-S06) y responde `200` con `X-Version`. `DELETE` borra, sube la versión, avisa y responde `200`. Si el archivo no estaba, el `DELETE` responde `404`. El borde no atiende `PUT` ni `DELETE`: responde `405`.
+`PUT /apunte.txt` escribe el cuerpo en `contenido/`, sube la versión, avisa (F2-S06) y responde `200` con `X-Version`. `DELETE` borra, sube la versión, avisa y responde `200`. Si el archivo no estaba, el `DELETE` responde `404` y, desde el 28 dic, anota `responde ... metodo=DELETE`. El borde no atiende `PUT` ni `DELETE`: responde `405`.
 
 Un nombre con `/`, `..`, o que empiece por `.` o `_`, responde `400` y no toca `contenido/`.
 
@@ -222,7 +234,7 @@ El aviso no solo marca la copia. También deja en `avisos` el número de versió
 
 El origen manda los avisos fuera de su cerrojo. Dos `PUT` seguidos pueden llegar al revés: primero el aviso de la versión 3, después el de la versión 2. Hasta el 21 dic `aviso` escribía siempre el número que acababa de llegar. Quedaba anotada la 2. Una bajada de versión 2 se guardaba como fresca y era `hit` unos 30 s, aunque el origen ya estaba en 3. Un aviso sin `X-Version` deja la versión en 0 y también pisaba la anotación.
 
-Desde el 21 dic el número solo sube. Si ya hay un 3, un 2 no lo cambia, y un 0 tampoco. El aviso igual marca la copia: el pedido siguiente no es `hit` de la versión vieja. Lo que no puede bajar es el número que `guardar` va a comparar.
+Desde el 21 dic el número solo sube. Si ya hay un 3, un 2 no lo cambia. El aviso igual marca la copia: el pedido siguiente no es `hit` de la versión vieja. Lo que no puede bajar es el número que `guardar` va a comparar. Desde el 31 dic un aviso sin `X-Version` usable no entra en esa comparación: responde 400 y no aplica.
 
 La decisión está en `docs/fase2/decisiones.md`, entrada del 21 dic «Un aviso de versión menor no baja la anotación». La prueba es `TestAvisoVersionMenorNoPisaAnotacion`.
 
@@ -347,6 +359,34 @@ La revalidación de un pedido con TTL vencido no cambia: sigue mandando `X-Versi
 
 La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «La reconciliación baja el archivo y compara el hash». La prueba es `TestVolumenMismaVersionOtroHashNoEsHit`.
 
+Desde el 30 dic, un `200` con `X-Resultado=sirve_obsoleta` tampoco confirma la copia. El detalle está en «Un sirve_obsoleta en la reconciliación no tira la copia».
+
+## Al cargar el volumen se recalcula el hash
+
+`mapa.json` guarda, de cada copia, los bytes y el hash. El hash es la huella de esos bytes: SHA-256 del cuerpo.
+
+Hasta el 30 dic, al arrancar, el borde copiaba el hash escrito en el JSON. No volvía a calcularlo sobre los bytes. Si alguien cambiaba el cuerpo en el archivo y dejaba el hash viejo, la memoria quedaba con bytes nuevos y huella vieja. En la reconciliación, `siguiente` mandaba el archivo de verdad. El borde comparaba esa huella vieja con el hash del cuerpo de `siguiente`. Si coincidían, anotaba `misma` y dejaba la copia. El lector, con el TTL todavía vivo, recibía `hit` de los bytes cambiados, que nadie había bajado.
+
+Desde el 30 dic, al cargar se recalcula siempre SHA-256 sobre los bytes. Si el JSON trae un hash y no coincide, esa copia no entra: el historial anota `volumen_error causa=hash`. El primer pedido de ese nombre es `miss` y baja el archivo. Si el hash falta o está mal escrito, se queda la huella recalculada: no hay una huella con la que mentir.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 30 dic «El hash del volumen se recalcula y un sirve_obsoleta no confirma la copia». La prueba es `TestVolumenHashDistintoNoCarga`.
+
+## Un sirve_obsoleta en la reconciliación no tira la copia
+
+En un pedido normal, si `siguiente` contesta `200` con `X-Resultado=sirve_obsoleta`, el borde de abajo entrega esos bytes y no los guarda. Esa copia no está confirmada: el origen no contestó, y quien sirvió tenía una copia vencida.
+
+Hasta el 30 dic, `Reconciliar` no miraba esa cabecera. Un `200` era un `200`. Detrás de la intermedia puede pasar esto:
+
+1. El borde cargó del disco `apunte.txt` versión 2, cuerpo `nuevo`.
+2. El origen calla. La intermedia tiene versión 1, cuerpo `hola`, ya vencida, y la sirve como `sirve_obsoleta`.
+3. El pase de arranque pide `apunte.txt` sin `X-Version-Local`. Llega `200` con `hola`.
+4. El hash de `hola` no es el de `nuevo`. El pase anotaba `tira` y sacaba la copia local.
+5. El lector, con el TTL de la copia cargada todavía vivo, ya no tenía `nuevo`. El siguiente pedido bajaba, o recibía el obsoleto de la intermedia.
+
+Desde el 30 dic, si el `200` trae `X-Resultado=sirve_obsoleta`, el pase anota `reconcilia resultado=sirve_obsoleta`, deja la copia cargada y sigue con el nombre siguiente. No anota `misma`. No tira. Esa respuesta no confirma nada.
+
+La decisión está en la misma entrada del 30 dic. La prueba es `TestVolumenSirveObsoletaNoTiraCopia`.
+
 ## Códigos HTTP de la fase 2
 
 El código HTTP es el número de la respuesta. Aparte viaja `X-Resultado` (`hit`, `miss`, `file_doesnt_exist`, `rechaza`): el número dice cómo terminó el mensaje; `X-Resultado` dice qué decidió la caché.
@@ -358,14 +398,15 @@ El código HTTP es el número de la respuesta. Aparte viaja `X-Resultado` (`hit`
 | **200** | OK | Lector → borde; borde → `siguiente`; intermedia → borde | Hay archivo. Va el cuerpo y `X-Version`. En el lector, `X-Resultado` es `hit`, `miss` o `sirve_obsoleta`. |
 | **304** | Not Modified | Solo entre cachés y origen, nunca al lector | La versión local coincide. Sin cuerpo. `X-Misma: si`. El que preguntó se queda con los bytes que ya tenía. |
 | **404** | Not Found | Origen, respaldo, borde, intermedia | Ese nombre no existe. `X-Resultado: file_doesnt_exist`. Sin cuerpo. |
-| **503** | Service Unavailable | Borde → lector; intermedia → borde | No se pudo entregar. `X-Resultado: rechaza`. `siguiente` calló, o la respuesta no se pudo leer. |
+| **503** | Service Unavailable | Borde → lector; intermedia → borde | No se pudo entregar. `X-Resultado: rechaza`. `siguiente` calló, la respuesta no se pudo leer, o `siguiente` contestó `rechaza` y este nodo no tiene copia usable. |
 
 ### Aviso de invalidación (`POST /_invalidar/<recurso>`)
 
 | Código | Nombre | Qué significa aquí |
 | --- | --- | --- |
-| **200** | OK | El borde (o la intermedia) **aplicó** el aviso: marcó la copia, o aceptó el aviso aunque no hubiera copia. |
+| **200** | OK | El borde (o la intermedia) **aplicó** el aviso: marcó la copia, o aceptó el aviso aunque no hubiera copia. Un nombre que este nodo nunca pidió también responde 200, y no deja entrada en `avisos`. |
 | **202** | Accepted | El aviso **llegó** y este nodo **no lo aplicó** (`PerderAvisos`). El origen lo anota en `perdido=`. No se reintenta. |
+| **400** | Bad Request | El nombre no es un recurso, o `X-Version` falta, no es un entero o es menor que 1. El aviso no se aplica. |
 
 ### Publicar en el origen (`PUT` / `DELETE`)
 
@@ -417,7 +458,7 @@ Cuando `volumen` está escrita, el borde guarda una foto de esa memoria en `volu
 4. Anota también `avisos`.
 5. Escribe primero `mapa.json.tmp` y después lo renombra a `mapa.json`, para no dejar un archivo a medias.
 
-Al arrancar, `Nuevo` lee ese `mapa.json` y vuelve a llenar la memoria. El orden de la lista sale de `Orden` en el archivo: el primero de esa lista queda adelante, el último queda atrás.
+Al arrancar, `Nuevo` lee ese `mapa.json` y vuelve a llenar la memoria. El orden de la lista sale de `Orden` en el archivo: el primero de esa lista queda adelante, el último queda atrás. Desde el 30 dic, al cargar se recalcula el hash sobre los bytes; si el JSON trae otro, esa copia no entra.
 
 Hay que llamarlo cada vez que la memoria cambia y ese cambio tiene que sobrevivir al reinicio. Si no se llama, el disco se queda con la foto anterior. Al volver, la memoria se llena de esa foto vieja.
 
@@ -480,13 +521,13 @@ La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «El hit y 
 
 Hasta el 22 dic el borde, o la intermedia, tenía una sola dirección de arriba: `siguiente`. Si esa dirección callaba, el pedido era `rechaza`. El respaldo ya existía (F2-S22) y ya servía `GET` con el mismo contrato que el primario, pero nadie le pedía el archivo.
 
-**Quién puede leer `respaldo`.** Solo el nodo pegado al origen: aquel cuyo `siguiente` es el canal del primario. En la corrida plana, cada borde. Con jerarquía, la intermedia. Un borde detrás de la intermedia no lee `respaldo`, aunque la clave esté escrita: si la intermedia calla, no hay otra dirección. El código lo decide `puedeRespaldo`: hace falta `respaldo`, hace falta `origen_canal`, y `HaciaArriba()` tiene que ser ese canal.
+**Quién puede leer `respaldo`.** Solo el nodo pegado al origen: aquel cuyo `siguiente` es el canal del primario. En la corrida plana, cada borde. Con jerarquía, la intermedia. Un borde detrás de la intermedia no lee `respaldo`, aunque la clave esté escrita: si la intermedia calla, no hay otra dirección. El código lo decide `arriba()`: sin directorio, hace falta `respaldo`, hace falta `origen_canal`, y `HaciaArriba()` tiene que ser ese canal. Con directorio, el nodo pegado al origen pide al canal vivo del primario y, si hace falta, al del respaldo.
 
 **Qué cuenta como «el primario contestó».** Un `200`, un `304` o un `404`. Las tres son respuestas. Un `404` quiere decir que el archivo no está: no se pregunta al respaldo, porque el respaldo podría ir atrasado y devolver una versión que el primario ya negó. Un `404` tampoco aparta al primario.
 
-**Qué cuenta como «no contestó».** `timeout` (el plazo venció) o `nodo_caido` (la conexión no abrió o se cortó). También un estado que no es `200`, `304` ni `404`. En esos casos el historial anota el fallo con `destino=siguiente` y el mismo pedido hace un `GET` al respaldo, un intento, otro destino. El transporte no reintenta el primario.
+**Qué cuenta como «no contestó».** `timeout` (el plazo venció) o `nodo_caido` (la conexión no abrió o se cortó). También un estado que no es `200`, `304` ni `404`. En esos casos el historial anota el fallo con `destino=siguiente` y el mismo pedido hace un `GET` al respaldo, un intento, otro destino. El transporte no reintenta el primario. Desde el 31 dic, `TestEstadoRaroDelPrimarioPideAlRespaldo` cubre el `500`: n=2, 3 y 4, el lector recibe el archivo del respaldo y el log tiene `causa=estado_500`. La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-R17 nombra arriba, prueba el 500 del primario y deja el límite de los 150 ms».
 
-**La ventana.** Si cada pedido de la ráfaga pagara otra vez los 2 s del plazo, cuatro clientes esperarían de más con el primario ya caído. Por eso, tras el primer silencio, el primario queda apartado `ventana_primario_segundos` (2 s). En esa ventana el pedido va directo al respaldo y se anota `primario_apartado`. No se vuelve a marcar el primario. El reloj de esa ventana es el del borde, el mismo que mueve el TTL: en las pruebas se adelanta a mano.
+**La ventana.** Si cada pedido de la ráfaga pagara otra vez los 2 s del plazo, cuatro clientes esperarían de más con el primario ya caído. Por eso, tras el primer silencio, el primario queda apartado `ventana_primario_segundos` (2 s). En esa ventana el pedido va directo al respaldo y se anota `primario_apartado`. No se vuelve a marcar el primario. El reloj de esa ventana es el del borde, el mismo que mueve el TTL: en las pruebas se adelanta a mano. Esa fecha (`primarioHasta`) es estado del nodo pegado al origen: vive en su memoria, no entra en `mapa.json` y un reinicio la pierde. Desde el 30 dic la sección 5 de `docs/fase2/diseno-nativo.md` la nombra: quién es dueño, quién la cambia y quién la lee. La decisión está en `docs/fase2/decisiones.md`, entrada del 30 dic «La sección 5 nombra hasta cuándo el primario está apartado».
 
 **El plazo y la ventana son dos números.** Hoy los dos valen 2 s, y no hacen el mismo trabajo. El plazo (`timeout_segundos`) es cuánto espera un `GET` a que el otro nodo conteste: si en 2 s no llega respuesta, ese intento es `timeout`. La ventana (`ventana_primario_segundos`) es cuánto tiempo, después de ese silencio, el primario queda apartado. Mientras la ventana vive, los pedidos van al respaldo y no vuelven a esperar esos 2 s del primario. `apartarPrimario` suma `ParaVentanaPrimario()` a `ahora` y deja esa hora en `primarioHasta`.
 
@@ -496,7 +537,7 @@ Hasta el 22 dic el borde, o la intermedia, tenía una sola dirección de arriba:
 
 **La vuelta.** Pasados esos 2 s, el siguiente `GET` prueba el primario otra vez. Si contesta, se anota `primario_de_vuelta` y los que siguen vuelven a él. Esa prueba es la sonda: no hay un hilo que pregunte solo por preguntar. Si vuelve a callar, se aparta de nuevo.
 
-**Qué hace el borde con la respuesta del respaldo.** Lo mismo que con la del primario. `200` guarda y el lector ve `miss`. `304` con la misma versión renueva el TTL y el lector ve `hit`. `404` es `file_doesnt_exist`. Una copia invalidada no se revalida: el `GET` va sin `X-Version-Local`, también cuando sale hacia el respaldo.
+**Qué hace el borde con la respuesta del respaldo.** Lo mismo que con la del primario. `200` guarda y el lector ve `miss`. `304` con la misma versión renueva el TTL y el lector ve `hit`. Un `404` con versión que no es menor que la conocida es `file_doesnt_exist`. Un `404` sin versión, o con una menor, no prueba el borrado: anota `respaldo_no_confirma` y aplica `STALE_LIMIT`. Una copia invalidada no se revalida: el `GET` va sin `X-Version-Local`, también cuando sale hacia el respaldo.
 
 **Si callan los dos.** Entra `STALE_LIMIT` (F2-R06). Si hay copia no invalidada y la edad desde el vencimiento cabe en 60 s, el lector recibe `sirve_obsoleta`. Si no, `rechaza`.
 
@@ -508,21 +549,26 @@ La decisión está en `docs/fase2/decisiones.md`, entrada del 22 dic «El nodo p
 
 Hasta el 22 dic, si nadie de arriba contestaba, el pedido era `rechaza` aunque el borde tuviera la copia. El contrato ya decía otra cosa: si el origen no contesta y hay una copia no invalidada cuya edad cabe en `STALE_LIMIT`, se entrega esa copia (`docs/contrato.md`). La fase 1 lo hacía en `fase1/borde.py`, `_sin_origen`.
 
-**Cuándo entra.** Solo si hubo silencio de transporte: `timeout` o `nodo_caido`. El orden es el de F2-R06: primero `siguiente`; si este nodo está pegado al origen y el primario calló, el respaldo; solo si tampoco hay respuesta, `aplicarLimite`. Si lo que calla es la intermedia, el borde no tiene otra dirección: vale el mismo límite, con su copia local. Una respuesta que sí llegó, pero no se puede leer (304 sin `X-Misma=si`, 200 sin versión, otro estado), se anota `respuesta_invalida` y `rechaza`. Eso no es silencio: el origen está vivo, y servir la copia vencida mentiría.
+**Cuándo entra.** Solo si hubo silencio de transporte: `timeout` o `nodo_caido`. El orden es el de F2-R06: primero `siguiente`; si este nodo está pegado al origen y el primario calló, el respaldo; solo si tampoco hay respuesta, `aplicarLimite`. Si lo que calla es la intermedia, el borde no tiene otra dirección: vale el mismo límite, con su copia local. Un `404` del respaldo sin versión, o con una menor que la conocida, también entra: anota `respaldo_no_confirma` y aplica el límite. Una respuesta que sí llegó, pero no se puede leer (304 sin `X-Misma=si`, 200 sin versión, otro estado), se anota `respuesta_invalida` y `rechaza`. Eso no es silencio: el origen está vivo, y servir la copia vencida mentiría.
+
+Desde el 30 dic entra también en esa misma regla cualquier error del intento que no sea fallo de transporte. Hay cuatro casos. Llegaron bytes y no son HTTP: `causa=mensaje_ilegible`. El marco o el cuerpo pasan del tope: `cuerpo_grande`. La dirección no es una IP literal, así que la pregunta ni salió: `direccion`. El plazo no era mayor que cero: `plazo`. En los cuatro se anota `respuesta_invalida` con `destino`, esa causa y `detalle` (el texto del error, con `_` en lugar de espacios), y el lector ve `rechaza`. La copia se queda. No se anota `origen_no_responde` ni `sirve_obsoleta`. Si hay respaldo, el primario que devolvió ese error sigue pasando al respaldo; si el último destino también devolvió un error que no es de transporte, el final es `rechaza`. `TestMensajeIlegibleNoSirveObsoleta` cubre el primer caso: copia vencida dentro del límite, origen que escribe `esto no es http`, 503 `rechaza`. La decisión está en `docs/fase2/decisiones.md`, entrada del 30 dic «Un mensaje ilegible no entra en STALE_LIMIT». El mismo día la sección 8 de `docs/fase2/diseno-nativo.md` separa ese `GET` del aviso: al mandar o reenviar un aviso, y al replicar al respaldo, un mensaje ilegible sigue siendo `nodo_caido causa=mensaje_ilegible`. La decisión está en la entrada del 30 dic «La sección 8 separa el mensaje ilegible del aviso y el del GET».
 
 **La edad.** Se cuenta desde el vencimiento (`expira`), no desde que se guardó. Con TTL de 30 s y azar 0, a los 33 s la copia lleva 3 s obsoleta. El límite es 60 s, y es inclusivo: a los 60 s todavía se entrega; a los 61, no. El contrato lo dice en «Frescura». Contar desde que se guardó adelantaría el rechazo 30 s.
 
-**Las cuatro ramas.** `origen_no_responde` queda siempre, con la edad y el límite. Después:
+**Las cinco ramas.** `origen_no_responde` queda siempre, con la edad y el límite. Después:
+- copia fresca: `hit`, sin llamar a `siguiente`;
 - sin copia, o marca de ausencia: `rechaza causa=no_esta` (`edad_segundos=sin_copia`);
 - invalidada: `rechaza causa=invalidada`, aunque la edad quepa;
 - edad ≤ 60 s: `sirve_obsoleta`, 200 con versión y cuerpo;
 - edad > 60 s: `rechaza causa=supera_limite`.
 
-La copia no se borra en ningún caso. Si el origen vuelve, el pedido siguiente revalida. Solo sale si LRU la elige.
+La copia no se borra en ningún caso. Si el origen vuelve, el pedido siguiente de una copia vencida y no marcada revalida con `X-Version-Local`. Una copia marcada baja el archivo entero, sin esa cabecera. Solo sale si LRU la elige. Desde el 30 dic la sección 7 de `docs/fase2/diseno-nativo.md` dice lo mismo: cinco ramas, copia marcada sin `X-Version-Local`, y `respaldo_no_confirma` cuando el `404` del respaldo no confirma el borrado. La decisión está en `docs/fase2/decisiones.md`, entrada del 30 dic «La sección 7 nombra la copia marcada, las cinco ramas y respaldo_no_confirma».
 
 **El lector y el canal.** El lector recibe 200 y `X-Resultado: sirve_obsoleta`. En el canal de la intermedia pasa lo mismo: 200 con cuerpo. No es 304. Un 304 diría que esa versión está confirmada, y nadie la confirmó.
 
 **Jerarquía.** Si la intermedia sirve `sirve_obsoleta`, el borde de abajo la entrega (`pasarObsoleta`) y no llama a `guardar`. Guardarla renovaría el TTL de una copia que el origen no confirmó, y el pedido siguiente sería `hit`. Sin guardar, el siguiente sigue viendo la copia vencida y vuelve a preguntar.
+
+Desde el 30 dic, si la intermedia viva contesta `503` con `X-Resultado: rechaza`, el borde de abajo anota `siguiente_rechaza` y aplica `STALE_LIMIT` con su copia local. Esa fuente no entregó el archivo. Con la intermedia muerta ya se hacía lo mismo; una intermedia viva no puede dejar al lector peor. Un `503` sin esa cabecera sigue siendo respuesta ilegible. `TestIntermediaVivaRechazaDentroDelLimiteSirveObsoleta` cubre el caso: n=2, 3 y 4 bordes, origen callado, límite de la intermedia en 1 s, cada borde entrega su copia. La decisión está en `docs/fase2/decisiones.md`, entrada del 30 dic «Un 503 rechaza de siguiente aplica STALE_LIMIT».
 
 **Colapso.** Si varios piden el mismo nombre y la bajada termina en `sirve_obsoleta` o en `rechaza`, quien esperaba recibe esa misma entrega. Hay un solo `GET` hacia arriba.
 
@@ -793,7 +839,7 @@ Antes de pedir un archivo hay que ver tres cosas juntas: dos programas distintos
 
 Cada uno escribe su `logs/<nodo>.log`. Los dos anotan `linea=hola-j01`, `cifrado=false` y esa dirección. Si la línea solo apareciera en un log, el otro proceso no la habría visto. Si la dirección estuviera escrita en el código, cambiar el JSON no cambiaría el destino.
 
-`cifrado=false` está en `fase2/config.json`. `Cargar` rechaza `true`: TLS no entra hasta que las fases 2 y 3 estén verdes.
+`cifrado=false` está en `fase2/config.json`. `Cargar` rechaza `true`.
 
 Las direcciones son el arranque estático. Nadie descubre al otro. El operador escribe las IP en el JSON. El transporte no resuelve nombres: `localhost` falla antes de marcar. En esta entrega la red la armamos nosotros, así que esa lista vale.
 
@@ -946,3 +992,251 @@ Por eso no hizo falta tocar el borde, y por eso la lista aguanta los mismos fall
 Modificar un archivo no cambia la lista, porque la lista solo trae nombres. Nadie puede publicar `indice.txt`: el origen responde `400`.
 
 La demo (`go run ./fase2/cmd/demo`) lo enseña todo junto: un lector que solo conoce `cdn.ejemplo.com` pide la lista y un archivo cada segundo, mientras el guion mata el borde cercano, el primario y dos directorios. Al final dice cuántos pedidos fallaron; tienen que ser cero.
+
+## La receta de Docker usa config.docker.json
+
+La imagen de F2-R15 arranca un nodo por `docker run`. Hay tres ejecutables: `origen`, `borde` y `directorio`. `docker/entrada.sh` elige uno. No hay compose.
+
+Hay dos JSON. `fase2/config.json` tiene `127.0.0.1`: es el de las corridas locales, con procesos en esta máquina. `fase2/config.docker.json` tiene las IP de la red `p20` (`172.28.0.10`, `172.28.0.21`, …). La imagen copia los dos. Si el proceso no recibe `-config`, lee `fase2/config.json`.
+
+`docker run IMAGEN borde -nombre borde-1` es esa receta corta. Dentro del contenedor, `127.0.0.1` es el propio contenedor. En la red `p20` ese borde no llega al origen. Tampoco queda en la IP de su fila: falta `--network p20` y `--ip`.
+
+La receta que sí arranca la corrida monta `config.docker.json` encima de `/app/fase2/config.json`, pone `--network p20` y la IP del nodo. Sin ese montaje, `-config fase2/config.docker.json` lee el mismo archivo, que la imagen también copia. El origen, con `contenido/` montado, escribe versión, hash y bitácora en `contenido/.estado.json`.
+
+No se cambió el arranque: `entrada.sh` no elige el JSON de Docker por su cuenta, y la imagen no copia ese JSON como `config.json`. Un `docker run` sin red ni IP fija seguiría sin ser un nodo de `p20`, y las corridas locales necesitan el archivo de `127.0.0.1`.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «La receta de Docker usa config.docker.json y nombra tres ejecutables». La receta completa está en `docs/fase2/codigo.md`, sección `Dockerfile` y `docker run`.
+
+## El aviso no anota un nombre nunca pedido
+
+El aviso no solo marca la copia. También deja en `avisos` el número de versión que trajo. `guardar` mira ese número: si la bajada vuelve con una versión menor, entrega los bytes al cliente y no deja esa copia como `hit`. Esa anotación hace falta aunque todavía no haya copia, **si** el archivo se está bajando en ese momento. Si no se anotara, la bajada de versión 1 se guardaría como fresca después del `PUT`.
+
+Hasta el 31 dic el borde anotaba **todo** nombre avisado, aunque nunca lo hubiera pedido. Un `PUT` de `nunca-7.txt` dejaba una entrada. Solo se borraba al guardar ese nombre o al dejar marca. Con muchos nombres distintos, `avisos` y `mapa.json` crecían sin tope. Es el mismo defecto que las marcas de ausencia antes de la purga del 22 dic.
+
+Desde el 31 dic se anota solo si hay copia, bajada en vuelo, anotación previa o marca de ausencia. Un aviso de un nombre nunca pedido responde 200 y no deja entrada. El pedido posterior de ese nombre baja el archivo como cualquier `miss`.
+
+Un `X-Version` ilegible se tomaba como 0 y respondía 200. El 0 no puede compararse con la copia ni con la anotación, y el aviso igual marcaba. Desde el 31 dic ese aviso responde 400 y no aplica: la copia fresca sigue siendo `hit`. Si había bajada en vuelo, esa bajada no guarda y no deja marca de ausencia: el aviso no trajo un número, y guardar igual dejaría `hit` de una versión que el origen puede haber cambiado.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «El aviso no anota un nombre nunca pedido, y un X-Version ilegible no aplica». Las pruebas son `TestAvisoDeNombreNuncaPedidoNoAnota`, `TestAvisoSinVersionDuranteBajadaNoGuarda`, `TestAvisoSinVersionDuranteBajada404NoDejaMarca` y `TestAvisoSinVersionConCopiaNoMarca`.
+
+## Si el historial no puede escribir el `.log`
+
+Cada nodo anota su historial con `Registrar`. La línea va a `logs/<nodo>.log` y a la consola. Hasta el 28 dic, si el disco no dejaba abrir o escribir ese archivo, el error se ignoraba. Quien llamaba recibía la línea como si se hubiera guardado. En la fase 1, `fase1/registro.py` deja que ese fallo se vea: si el disco falla, la llamada no termina como si nada.
+
+Desde el 28 dic el nodo no se apaga: un disco lleno no es motivo para dejar de servir archivos. La línea sale igual por consola. Por `stderr` queda `registro_fallo`, con el nodo, el error y la línea que no se guardó. `Fallos()` cuenta esas líneas. `Registrar` sigue devolviendo la línea: cambiar la firma habría tocado cientos de llamadas.
+
+La línea perdida no se recupera. El `grep` por `pedido_id` en `logs/` no la muestra. Por eso el fallo tiene que verse en el momento, por `stderr`, que no depende del disco que falló.
+
+La decisión está en `docs/fase2/decisiones.md`, entradas del 28 dic «El fallo de escritura del historial se ve y no detiene el nodo» y del 31 dic «F2-S01: las dos observaciones del historial quedan cerradas». La prueba es `TestFalloDeEscrituraSeVe`.
+
+## La tabla nativa cita el mapa de Ray
+
+En la fase 1, `docs/mapa-ray.md` dice qué hacía Ray sin que lo programáramos: crear el proceso, llevar el mensaje, saber llegar al otro nodo, avisar si murió. En la fase 2 eso hay que escribirlo. F2-S03 pide un borrador de esa tabla.
+
+El borrador del 21 dic no copia el mapa. El mapa pregunta qué pide el README, qué hace nuestro código, qué hace Ray y qué habrá que escribir. La tabla nativa pregunta otra cosa: qué hacía Ray, qué opciones nativas había, cuál se eligió y qué se pierde. Cita la sección «Por requisito». No pega sus filas.
+
+Las filas de Rubén iban como borrador. Él las completó el 26 dic. Esa tabla es la vigente. El borrador se queda: una decisión vieja no se borra.
+
+Al borrador le faltaba la fila de hit, miss, tiempo de vida y expulsión. Esa regla ya era nuestra; Ray no la decidía. El 26 dic se añadió. También se corrigió el colapso: un pedido que entra después del aviso ya no se une a la bajada vieja.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S03: el borrador de la tabla nativa queda revisado».
+
+## El `DELETE` de un archivo que no existe deja su línea
+
+El origen es dueño del archivo. Quien publica hace `PUT` o `DELETE`. El borde pide con `GET`. Si el archivo está, sale con su versión. Si no está, `404`.
+
+Hasta el 28 dic, pedir un archivo que no existía dejaba rastro: el `GET` anotaba `responde ... file_doesnt_exist`. Intentar **borrar** ese mismo archivo contestaba `404` y no escribía nada. En el log no quedaba el `pedido_id`. Quien miraba el historial no veía ese intento.
+
+Desde el 28 dic el `DELETE` de un nombre ausente anota igual que el `GET`: `responde recurso=<r> resultado=file_doesnt_exist metodo=DELETE`. No sube versión y no avisa a nadie, porque no cambió nada. Borrar otra vez lo que ya se borró, y borrar lo que nunca existió, dejan esa línea.
+
+Los comentarios públicos del origen (`Nombre`, `Origen`, `Nuevo`, `Handler`) dicen qué entra, qué sale, y qué hace si el otro nodo no contesta. El aviso tras publicar es F2-S06. Varios bordes a la vez es F2-S21.
+
+La decisión está en `docs/fase2/decisiones.md`, entradas del 28 dic «Observaciones de Rubén sobre el origen: qué cambió y qué queda como límite» y del 31 dic «F2-S04: las dos observaciones del origen HTTP quedan cerradas». La prueba es `TestCanalRevalidaTrasPutIgualYTrasDelete`.
+
+## El navegador pide el archivo a un borde fijo
+
+El lector no tiene que ser nuestro `cmd/cliente`. Un navegador abre `http://127.0.0.1:8001/apunte.txt`. Esa es la dirección de `borde-1`. No hay DNS ni selector: el borde está fijo.
+
+El navegador no manda `X-Pedido-Id`. El borde lo crea y anota el pedido. La primera vez no tiene copia: `miss`, pregunta al origen, guarda y entrega el archivo. Al recargar, la copia sigue fresca: `hit`. El origen no vuelve a ver ese archivo.
+
+`cmd/cliente` hace el mismo `GET` para las pruebas. Si el navegador ve el archivo y el cliente automático también, el borde atiende a un lector cualquiera, no solo al nuestro.
+
+Esto no es F2-S20. Ahí el navegador tiene que resolver `cdn.ejemplo.com` con nuestro DNS.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S05: el navegador contra un borde fijo queda revisado». La corrida está en `docs/fase2/codigo.md`, «Prueba manual con el navegador (F2-S05)».
+
+## Si el estado no se guarda, el aviso sale igual
+
+Quien publica hace `PUT` o `DELETE`. El origen escribe el archivo, sube la versión y avisa a los bordes. El aviso es lo que impide que un borde siga dando la copia vieja como fresca.
+
+Hasta el 28 dic, si no se podía guardar `.estado.json`, el origen respondía `500` y no avisaba. El archivo ya había cambiado. Un borde con la versión anterior podía seguir en `hit` hasta que venciera el TTL, sin ninguna de las tres huellas de la invalidación perdida.
+
+Desde el 28 dic el aviso sale igual. El historial anota `no_persiste`. Quien publicó recibe `500`, porque el cambio no sobrevive a un reinicio, y la respuesta lleva `X-Version` y `X-Bordes-Avisados`. Avisar de más no hace daño. No avisar deja una copia vieja como fresca.
+
+Un cambio hecho a mano en `contenido/`, sin `PUT`, sigue sin aviso. Se publica con `PUT`. El borde revalida cuando vence el TTL.
+
+La decisión está en `docs/fase2/decisiones.md`, entradas del 28 dic «Observaciones de Rubén sobre el origen: qué cambió y qué queda como límite» y del 31 dic «F2-S06: las seis observaciones del aviso quedan cerradas». La prueba es `TestSiElEstadoNoSeGuardaElAvisoSaleIgual`.
+
+## La revalidación compara el número de versión
+
+Cuando la copia del borde venció el TTL, el borde no baja el archivo a ciegas. Pregunta al origen con `X-Version-Local`: «tengo la versión 1; ¿sigue siendo la tuya?»
+
+El origen compara ese número con su versión actual. Si coinciden, responde `304` sin cuerpo: el archivo no viaja. Si no coinciden, manda el archivo nuevo. Un `PUT` sube la versión aunque el contenido sea igual: por eso, después de ese `PUT`, la versión 1 ya no revalida. Un `DELETE` también sube la versión: revalidar después es `404`.
+
+El lector nunca recibe `304`. En su dirección el borde siempre manda `200` con el cuerpo, o dice que no está.
+
+`get` suelta el cerrojo y después escribe el `304`. Un `PUT` en esa ventana puede confirmar una versión que ya cambió. El aviso de ese `PUT` marca la copia. Si el aviso se pierde, el TTL vuelve a preguntar.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S07: las tres observaciones de la revalidación quedan cerradas». Las pruebas son `TestCanalRevalidaTrasPutIgualYTrasDelete` y `TestCanalVariosBordesRespuestaRevalidacionYMismoNombre`.
+
+## El cambio de borde lo decide el selector
+
+El lector pide un archivo. Hay varios bordes, y alguno puede estar caído. El cliente no elige: pide el recurso. El selector, que vive junto al cliente, recorre los bordes en el orden de la configuración.
+
+Si `borde-1` no contesta (`timeout` o `nodo_caido`), o contesta `rechaza`, o manda un `302`, el cliente prueba `borde-2`. Un `302` no se sigue: si se siguiera, el cambio de fuente lo decidiría la redirección. Un nombre en la dirección tampoco vale: si valiera, el resolver de `net/http` elegiría la IP. Por eso `Validar` exige IP literal.
+
+El borde que no respondió queda al final durante 10 segundos. No se descarta: cuando vence el castigo, vuelve a su sitio. El siguiente pedido del mismo cliente ya no empieza por el caído.
+
+`file_doesnt_exist` es final. «No está» es respuesta del origen, no un fallo de fuente. Si ningún borde entrega, el resultado es `rechaza`. El cliente no habla con el origen: si lo hiciera, se saltaría la caché y el `STALE_LIMIT`.
+
+Cada intento anota `solicitud` con `fuente=borde-N`. La respuesta final anota `respuesta`.
+
+Queda como límite: si un borde todavía guarda la marca de ausencia de 10 s y el archivo ya volvió, el cliente no pregunta al siguiente. Un archivo que vuelve llega con un aviso, que borra la marca.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S08: las cuatro observaciones del selector quedan cerradas». Las pruebas son `TestBordeCaidoPasaAlOtro`, `TestTresBordesUnoCaidoVariosClientes` y `TestDireccionesSonIPLiteral`.
+
+## Las pruebas del origen separan timeout de nodo_caido
+
+F2-S09 pide tres pruebas que corran solas: la respuesta del origen, la invalidación perdida, y el borde que no está.
+
+La respuesta es el `GET`: el archivo con su versión, el `304` si la versión local coincide, o `404` si no está. La invalidación perdida es un borde que recibe el aviso y contesta `202`: no aplicó. El borde que no está es un canal cerrado: la conexión se rechaza.
+
+`timeout` es otra causa. El borde acepta la conexión y se queda mudo hasta que vence el plazo. Si las pruebas solo cubrían el puerto cerrado, un origen que esperara para siempre a un borde mudo podría pasar. Por eso `TestInvalidacionListaEnteraConTimeout` pone las tres causas juntas: `202`, `timeout` y `nodo_caido`. Cada una queda fuera de `bordes=`, con su nombre.
+
+Las pruebas chicas de `origen_test.go` siguen entrando por `httptest`. Muestran un contrato. Encima, las de `abarcadoras_test.go` entran por el canal con `protocolo.Pedir`, como lo hace un borde, y lanzan n = 2, 3 y 4 con m = 4. Un caso de un pedido y dos nodos puede pasar aunque el origen cruce cuerpos cuando hay varios bordes pidiendo a la vez.
+
+Estas pruebas no levantan `cmd/origen` ni bordes reales. Eso es F2-J13.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S09: las cuatro observaciones de las pruebas del origen quedan cerradas». Las pruebas son `TestGetRevalidaYNoExiste`, `TestInvalidacionPerdidaYBordeQueNoEsta`, `TestCanalVariosBordesRespuestaRevalidacionYMismoNombre` y `TestInvalidacionListaEnteraConTimeout`.
+
+## La exposición de la red queda para después del 1 de enero
+
+El 1 de enero se entrega el sistema que ya está construido. Esa corrida no pide una página nueva, ni que respaldo, DNS, directorio y jerarquía queden encendidos a la vez.
+
+Para la exposición sí hace falta operar la red a mano: publicar, tumbar un borde, tumbar el origen y ver el respaldo, volver a levantar, añadir un borde, armar la intermedia, y ver logs y copias. Parte de eso ya se puede hacer con `curl`, `docker stop` y `logs/`. Las pantallas y la receta de demostración son trabajo nuevo.
+
+Ese trabajo no entra en la entrega del 1. Queda en `schedule.md`, sin fecha: empieza cuando la entrega ya está preparada, y se hace lo antes posible.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «La exposición de la red en Docker queda para después de la entrega del 1 de enero».
+
+## El diagrama nativo tiene que mostrar quién habla con el respaldo
+
+F2-S10 pide un dibujo del sistema sin Ray. Cada caja es un proceso. Cada flecha dice si va por `net/http` o por el canal. El de la fase 1 se queda en `docs/diagrama.md`.
+
+El archivo del 21 dic ya separa las dos corridas. En la plana, el lector pide a un borde, el borde pide al origen, y quien publica habla solo con el primario. En la jerárquica, los bordes piden a la intermedia, y el origen avisa solo a ella. El texto de debajo dice los dueños: el primario numera, el respaldo copia, cada borde guarda solo sus copias.
+
+El dibujo de la corrida plana no deja ver la réplica. `POST /_replica` sale del primario hacia las cajas vacías de arriba de los bordes. `GET /_bitacora` vuelve desde esas mismas cajas. El respaldo está abajo, y esas dos flechas no lo tocan. En el código, el primario manda la línea al canal del respaldo, y el respaldo pide la bitácora al primario. Quien mira solo el dibujo no ve ese camino.
+
+El directorio y el DNS tampoco están. El 26 dic cada nodo puede latir en un directorio, y el lector puede preguntar `cdn.ejemplo.com`. El diseño nativo los nombra. El diagrama, no.
+
+Por eso F2-S10 sigue abierta. El dibujo final, después del código de la exposición y antes de la demostración, es FIN-S01.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S10: el diagrama nativo queda revisado, con dos observaciones».
+
+## El diagrama y el informe finales muestran el sistema de después del 1 de enero
+
+El 1 de enero se entrega el sistema que ya está construido, con su diagrama y su informe. Después viene la exposición: pantallas, red de demostración, y operar a mano lo que ya está.
+
+La defensa razona sobre ese sistema final. Si el diagrama y el informe se quedan en lo del 1, no muestran las pantallas ni esa red. Por eso, cuando la exposición ya está hecha, EXP-S06 actualiza `docs/fase2/diagrama.md` y EXP-J05 actualiza el informe de arquitectura y `docs/informe.md`. Esas dos casillas no entran en la entrega del 1.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «El diagrama y el informe finales quedan con el sistema de después del 1 de enero». Esa colocación cambió el mismo día: ver la nota siguiente.
+
+## El diagrama y el informe finales van antes de la exposición
+
+El 1 de enero se entrega el proyecto con el informe. Esa entrega no espera a las pantallas.
+
+Cuando esa entrega ya está preparada, el diagrama y el informe finales muestran el sistema entregado: origen, bordes, clientes, respaldo, directorio y DNS. Las flechas de réplica llegan al respaldo. Eso es FIN-S01 y FIN-J01.
+
+La exposición empieza después. Las pantallas y la red de demostración no entran en esos dos documentos.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «El diagrama y el informe finales van antes de la exposición». Ese contenido cambió el mismo día: ver la nota siguiente.
+
+## El informe final incluye el código de la exposición
+
+El 1 de enero se entrega el proyecto con el informe de ese día. Después se escribe el código de la exposición: pantallas, lecturas, logs, alta de un borde, armar la intermedia.
+
+El informe final no se queda en lo del 1. Cuenta el DNS y el directorio, la intermedia, la réplica del origen, el proceso para modificar la arquitectura y ese código nuevo. El diagrama final dibuja lo mismo.
+
+Eso se escribe cuando el código de la exposición ya está, y antes de la demostración. Así el informe habla de piezas que ya existen.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «El informe final incluye el código de la exposición».
+
+## El protocolo nativo tiene que nombrar cada conversación
+
+F2-S12 pide decir, sin Ray, quién habla con quién y qué campos viajan. La sección 1 de `docs/fase2/diseno-nativo.md` es esa lista.
+
+El texto del 21 dic ya separa las dos puertas. El lector y quien publica entran por `net/http`. El borde, la intermedia, el origen y el respaldo hablan por el canal: un intento, un plazo, sin reintento. Un `GET` del lector lleva `X-Pedido-Id`. Un `GET` hacia arriba lleva esa misma cabecera, y `X-Version-Local` solo si revalida. Un `PUT` sube la versión, avisa y replica. El aviso es `POST /_invalidar`. La réplica es `POST /_replica`. La bitácora es `GET /_bitacora`. El 28 dic se sumaron el latido, `GET /_nodos`, la pregunta DNS y `GET /indice.txt`.
+
+Hay conversaciones que el código sí hace y esa lista no nombra. Si el primario calla, el nodo pegado al origen manda el mismo `GET` al respaldo. La fila del `GET` hacia arriba dice «la intermedia o el origen», y el respaldo no entra. Después de pedir la bitácora, el respaldo baja cada archivo con `GET /<recurso>` al primario: la bitácora no lleva bytes. Esa fila tampoco está. La regla del JSON se quedó en el 21 dic: `/_bitacora` ya no es la única respuesta en JSON, porque el latido y `GET /_nodos` contestan la foto. Las rutas internas citadas omiten `/_latido` y `/_nodos`.
+
+Por eso F2-S12 sigue abierta. Quien escribió la sección decide si añade esas filas y corrige esas dos reglas.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S12: el protocolo nativo queda revisado, con cuatro observaciones».
+
+## La lista y el `pedido_id` tienen que seguir al nodo que de verdad habla
+
+F2-S13 pide decir qué es un recurso, cómo se sigue un pedido, y quién está en la lista al arrancar. La sección 2 de `docs/fase2/diseno-nativo.md` es esa respuesta.
+
+El texto del 21 dic ya deja tres cosas claras. Un recurso es su nombre en `contenido/`. La versión es un entero del primario, guardado en `.estado.json`. El `pedido_id` son seis dígitos hexadecimales: lo crea el cliente, o el borde si el navegador no lo manda, y `grep "pedido=<id>"` enseña el recorrido. Sin directorio, todos leen el mismo JSON, las direcciones son IP literales, y un borde caído no sale de la lista: lo decide cada llamada.
+
+El 26 dic se sumó el directorio. Solo esas direcciones se conocen de antemano. El latido, la concesión de 6 s y el DNS para el lector coinciden con el código.
+
+Hay tres cosas que el código sí hace y esa sección no nombra. Si el primario calla, el `GET` al respaldo lleva el mismo `pedido_id`. La puesta al día también: `GET /_bitacora` y el `GET` de cada archivo. El párrafo estático dice que añadir un borde es editar el JSON; con directorio, un borde nuevo se anuncia él mismo. El cliente, con directorio, consulta `GET /_nodos` y no late; con `-dns` pregunta el nombre y no mira esa lista.
+
+Por eso F2-S13 sigue abierta. Quien escribió la sección decide si completa el recorrido, el alta de un borde y el papel del cliente.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S13: la identidad, el `pedido_id` y la lista quedan revisados, con tres observaciones».
+
+## Reintentar no es siempre cambiar de destino
+
+F2-S14 pide decir qué se puede reintentar y cómo se reconoce un duplicado. La sección 3 de `docs/fase2/diseno-nativo.md` es esa respuesta.
+
+El texto del 21 dic ya deja lo principal. El transporte no reintenta. El cliente, si un borde calla o responde `rechaza`, manda el mismo `pedido_id` al siguiente. El nodo pegado al origen prueba el respaldo una vez. El borde no espera otra vez a `siguiente`: aplica `STALE_LIMIT`. Un aviso y una línea de réplica salen una vez. Repetir un `PUT` sube la versión. En la réplica, `seq` dice si la línea ya se aplicó. En un pedido, el `pedido_id` se ve en el historial; ningún nodo lo guarda para rechazar el repetido.
+
+Hay tres cosas que el código sí hace y esa sección no deja claras. El latido siguiente va al mismo directorio: no es un reintento de este, y tampoco cambia de destino. La puesta al día, si falla, vuelve a pedir al mismo primario. `file_doesnt_exist` cierra el pedido: el cliente no prueba otro borde. Con `-dns`, si un servidor calla, se pregunta al siguiente.
+
+Por eso F2-S14 sigue abierta. Quien escribió la sección decide si acota la regla del destino, nombra el `404` final y suma el DNS.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S14: reintentos y duplicados quedan revisados, con tres observaciones».
+
+## El aviso perdido y la confianza tienen que nombrar el directorio
+
+F2-S15 pide decir qué pasa si la invalidación no llega, qué pasa si un nodo vuelve, y qué se puede creer con el canal en claro. La sección 4 de `docs/fase2/diseno-nativo.md` es esa respuesta.
+
+El texto del 21 dic ya deja lo principal. El aviso sale una vez. Si el borde no está, el origen anota `nodo_caido`. Si no contesta a tiempo, `timeout`. Si contesta `202`, el borde anota `invalidacion_perdida`. Mientras la copia siga fresca, ese borde puede servir la versión vieja como `hit`, como mucho 33 s. Sin volumen, al volver arranca vacío. Con volumen, carga el mapa, recalcula el hash y pregunta a `siguiente` antes de atender. El primario recorre su carpeta. El respaldo pide la cola. Nadie firma los mensajes: quien alcance el primario puede publicar, y un aviso falso marca copias.
+
+Hay cuatro cosas que el código sí hace y esa sección no nombra. Un aviso ilegible, o con `400`, deja `nodo_caido` con causa. Con directorio, un borde que no late deja de recibir avisos, y al volver se anuncia. Cualquiera puede anunciarse en el directorio, y el DNS va en claro. Si el primario calla al reconciliar el volumen, se prueba el respaldo.
+
+Por eso F2-S15 sigue abierta. Quien escribió la sección decide si suma esas huellas, el directorio y el respaldo en la reconciliación.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S15: aviso perdido, vuelta y confianza quedan revisados, con cuatro observaciones».
+
+## El lector de la simulación abre el nombre, como un navegador
+
+F2-S19 pide el DNS de `cdn.ejemplo.com`. Un usuario en internet abre esa URL en el navegador. No instala el cliente del proyecto, no lee `GET /_nodos` y no elige un borde. El sistema le da las IP; el navegador conecta.
+
+El DNS de este proyecto hace lo de un DNS de caché: todas las IP vivas, primero las de la red de quien pregunta, TTL corto, y no reenvía el archivo. En la corrida del 31 dic Chromium de la ciudad A mostró `apunte.txt` e `indice.txt`. Al parar el borde de esa ciudad, Chromium recibió el mismo archivo por la otra IP, sin volver a preguntar al DNS. `wget`, que solo prueba la primera, falló en ese momento.
+
+`cliente -dns` y `cmd/demo` sirvieron para probar el DNS con procesos. Los dos llevan código nuestro: el resolutor y el selector. Un navegador no lo lleva. Por eso la simulación final, el informe y la demostración usan el camino del navegador, y las piezas opcionales ya probadas (DNS, directorio, lista, respaldo, intermedia, volumen, dos ciudades) se quedan encendidas hasta entonces.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S19: el DNS, el directorio, `indice.txt` y la demo quedan revisados, con tres observaciones».
+
+## Agregar y quitar una ciudad, si no complica de más
+
+Hoy la red de dos ciudades tiene dos `/24`: cada uno es una ciudad, con su borde. El DNS mira ese prefijo. El directorio ya deja entrar un borde nuevo que late, sin editar la lista de los demás.
+
+Cuando se armen las pruebas opcionales y las pruebas a mano, el tablero pide una más: agregar una ciudad y después quitarla. Agregar es levantar un `/24` nuevo, su borde y un lector que abre el nombre de la CDN. Quitar es parar esos nodos y ver que el DNS deja de dar ese borde. El lector de otra ciudad sigue pidiendo.
+
+Si eso se puede hacer con un `docker run` más y no complica la receta, entra en EXP-J05. Si no, se deja escrito por qué.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «Prueba de agregar y quitar ciudades, si no complica de más».

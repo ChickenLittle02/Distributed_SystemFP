@@ -575,7 +575,7 @@ El registro existe desde la primera operación que se implemente. El origen, al 
 
 # Transporte y cifrado
 
-La comunicación entre el origen y los bordes pasa siempre por un único punto de transporte. La lógica de caché, versiones, invalidación, revalidación y registro no abre sockets ni conoce si el canal va en claro o cifrado.
+La comunicación entre el origen y los bordes pasa siempre por un único punto de transporte. La lógica de caché, versiones, invalidación, revalidación y registro no abre sockets.
 
 ## Qué dejar preparado desde el principio
 
@@ -586,7 +586,7 @@ enviar(destino, mensaje)
 recibir() -> mensaje
 ```
 
-Por encima de esas operaciones el mensaje sigue siendo texto: recurso, versión, `pedido_id` e invalidación. La primera implementación de `enviar` y `recibir` usa TCP en claro. Con ese canal se construye y se prueba el resto del sistema.
+Por encima de esas operaciones el mensaje sigue siendo texto: recurso, versión, `pedido_id` e invalidación. `enviar` y `recibir` usan TCP en claro. Con ese canal se construye y se prueba el resto del sistema.
 
 El cifrado queda apagado en la configuración:
 
@@ -594,31 +594,5 @@ El cifrado queda apagado en la configuración:
 cifrado = false
 ```
 
-Con `false`, el transporte abre el socket y escribe el mensaje tal cual. Cambiarlo a `true` más adelante no modifica las reglas ni el formato del historial.
-
-## A partir de cuándo agregar TLS
-
-TLS es un plus. Se empieza solo cuando el proyecto completo ya funciona en claro y se puede demostrar de punta a punta:
-
-* Selección de fuente, aciertos y fallos.
-* Expulsión, expiración y versiones.
-* Invalidación, incluido un aviso que no llega.
-* Revalidación contra el origen.
-* Fallo de un borde.
-* Partición con el origen y la regla de `STALE_LIMIT` (servir la copia dentro del límite y rechazarla cuando lo supera).
-
-Ese es el punto de partida. Antes de eso, el cifrado no se implementa.
-
-A partir de ahí, si queda tiempo:
-
-1. `enviar` y `recibir` pasan a envolver el mismo TCP con TLS, usando la biblioteca del lenguaje. El cifrado no se implementa a mano.
-2. Se crea una autoridad local del proyecto. El origen tiene su certificado y cada borde comprueba que está hablando con ese origen.
-3. Se pone `cifrado = true` y se repiten las mismas pruebas que ya pasaban en claro. Hit, invalidación perdida, revalidación y `STALE_LIMIT` tienen que dar el mismo resultado.
-4. Un fallo de handshake se trata como `origen_no_responde`: el borde aplica la regla de contenido obsoleto y lo anota en el historial.
-
-Si después de eso todavía hay tiempo, cada borde presenta también su certificado y el origen solo acepta a los bordes conocidos.
-
-El canal cifrado cubre la bajada del archivo, la revalidación y la invalidación. El cliente puede seguir hablando con el borde en claro. Lo que esta capa protege es que un borde acepte versiones e invalidaciones solo del origen de verdad.
-
-Quedan fuera de esta capa, aunque sobre tiempo: un cifrado propio, cifrar el historial y cifrar las copias guardadas en el borde.
+Con `false`, el transporte abre el socket y escribe el mensaje tal cual.
 

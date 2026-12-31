@@ -6,6 +6,9 @@
 //
 // No hace: no levanta nodos caídos y no guarda la tabla en
 // disco: se rehace con los latidos.
+// En Docker es un proceso por contenedor, en la red p20 y con la IP
+// de la fila. El JSON de esa corrida se monta encima de
+// /app/fase2/config.json o se pasa con -config. Receta: docs/fase2/codigo.md.
 // Uso: go run ./fase2/cmd/directorio -config fase2/config.directorio.json -nombre directorio-1
 package main
 

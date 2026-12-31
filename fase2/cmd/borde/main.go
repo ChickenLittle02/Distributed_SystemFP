@@ -11,8 +11,11 @@
 // canal son IP literales. Si volumen está escrita, cada nodo usa
 // volumen/<nombre>. Nuevo carga el mapa y Reconciliar lo recorre
 // contra siguiente, sin X-Version-Local, antes de atender.
-// En Docker es un proceso por contenedor:
-// docker run IMAGEN borde -nombre borde-1 -config ...
+// En Docker es un proceso por contenedor, en la red p20 y con la IP
+// de la fila. El JSON es fase2/config.docker.json: se monta encima de
+// /app/fase2/config.json o se pasa con -config. Sin eso, el proceso
+// lee fase2/config.json (127.0.0.1) y en esa red no llega al origen.
+// Receta: docs/fase2/codigo.md.
 // P20_ESCUCHA=0.0.0.0 abre el puerto en todas las interfaces del
 // contenedor; siguiente y canal siguen siendo IP literales.
 //

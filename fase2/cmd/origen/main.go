@@ -3,7 +3,10 @@
 // bordes, la intermedia y el otro origen. Escucha en las IP literales de la
 // configuración. En Docker P20_ESCUCHA=0.0.0.0 abre el puerto en todas las
 // interfaces del contenedor; quien marca sigue usando la IP literal. Es un
-// proceso por contenedor: docker run IMAGEN origen -config ...
+// proceso por contenedor, en la red p20 y con la IP de la fila. El JSON
+// es fase2/config.docker.json: se monta encima de /app/fase2/config.json
+// o se pasa con -config. Sin eso, el proceso lee fase2/config.json
+// (127.0.0.1). Receta: docs/fase2/codigo.md.
 //
 // -rol primario (por defecto): origen_http y origen_canal; publica, avisa y
 // entrega cada línea al respaldo. -rol respaldo: respaldo_http (si no está

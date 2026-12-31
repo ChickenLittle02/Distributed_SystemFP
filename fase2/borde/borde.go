@@ -18,7 +18,10 @@
 // primario y respaldo, se aplica STALE_LIMIT: la edad se cuenta desde
 // el vencimiento de la copia; dentro de 60 s, y si no está invalidada,
 // se entrega sirve_obsoleta; si no hay copia, está invalidada o ya
-// pasó el límite, rechaza. La copia no se borra. La capacidad
+// pasó el límite, rechaza. Si `siguiente` contestó 503 con
+// X-Resultado=rechaza, esa fuente no entregó el archivo: se anota
+// siguiente_rechaza y también se aplica STALE_LIMIT con la copia
+// local. La copia no se borra. La capacidad
 // cuenta bytes del cuerpo. Si el nombre nuevo no cabe, salen las copias
 // menos usadas hasta que quepa. Un cuerpo mayor que el tope se entrega y
 // no se guarda: no_guarda causa=no_cabe, y no se expulsa nada. Un 404 se
@@ -31,14 +34,18 @@
 // Pedir saca, y al arrancar se carga a memoria. Después se recorre
 // contra `siguiente` con un GET sin X-Version-Local: misma versión y
 // mismo hash dejan la copia; versión mayor, otro hash o un borrado la
-// sacan. Un 304 no confirma la copia. Si `siguiente` calla en ese pase,
+// sacan. Un 304 no confirma la copia. Un 200 con
+// X-Resultado=sirve_obsoleta tampoco: se deja lo cargado. Al cargar,
+// el hash se recalcula sobre los bytes; si el JSON trae otro, esa
+// copia no entra. Si `siguiente` calla en ese pase,
 // se deja lo cargado. Sin volumen, el nodo arranca vacío. El volumen no
 // atiende pedidos: la caché sigue en memoria.
 //
 // El aviso entra por otro manejador: POST /_invalidar/<recurso>.
 // Aplicarlo marca la copia y no la borra. Anota la versión aunque no haya
-// copia, y solo si esa versión es mayor que la ya anotada: un aviso de
-// versión menor, o sin X-Version, no baja el número. Igual marca la copia.
+// copia, si hay bajada en vuelo, y solo si esa versión es mayor que la ya
+// anotada: un aviso de versión menor no baja el número. Un X-Version
+// ausente, ilegible o menor que 1 responde 400 y no aplica el aviso.
 // Un PUT o un DELETE borra la marca de ausencia. El interruptor
 // PerderAvisos deja el aviso sin aplicar. En la intermedia, Canal atiende
 // también el GET de los bordes: si X-Version-Local coincide, 304 sin
@@ -77,7 +84,10 @@
 // no se prueba si el primario contestó, ni desde un borde cuyo
 // `siguiente` no es el primario. Una copia invalidada no se sirve
 // por STALE_LIMIT. Una respuesta ilegible de `siguiente` no es
-// silencio: no entra en esa regla.
+// silencio: no entra en esa regla. Tampoco entra un mensaje que
+// llegó y no se puede leer, un cuerpo o un marco más grande que el
+// tope, ni una dirección que no es una IP literal. Un 503 con
+// X-Resultado=rechaza sí entra: esa fuente no entregó el archivo.
 package borde
 
 import (
@@ -119,8 +129,9 @@ type copia struct {
 }
 
 // avisoVisto es la versión más alta que trajo un aviso aplicado de ese nombre.
-// Un aviso posterior de versión menor, o sin X-Version, no baja ese número.
-// Sirve aunque no hubiera copia: una bajada que vuelve más vieja no se guarda.
+// Un aviso posterior de versión menor no baja ese número. Un X-Version
+// ilegible no anota. Sirve aunque no hubiera copia, si hay bajada en
+// vuelo: una bajada que vuelve más vieja no se guarda.
 type avisoVisto struct {
 	version int
 	borrado bool
@@ -173,10 +184,11 @@ type Borde struct {
 // entrega. El aviso aplicado saca la entrada del mapa; esta bajada sigue
 // y cierra listo igual. listo se cierra una sola vez.
 type bajada struct {
-	pedido  string
-	listo   chan struct{}
-	entrega Entrega
-	una     sync.Once
+	pedido    string
+	listo     chan struct{}
+	entrega   Entrega
+	una       sync.Once
+	noGuardar bool // un aviso sin versión usable: esta bajada no deja hit
 }
 
 // Nuevo crea un borde. Si `volumen` está escrita, carga el mapa a memoria.
@@ -323,18 +335,22 @@ func (b *Borde) PerderAvisos(activo bool) bool {
 //
 // Entra: la petición HTTP que protocolo.Servir ya leyó del canal. Sale: 200
 // si la copia quedó marcada (o no había copia y el aviso se aceptó), 202 si
-// PerderAvisos está activo, 400 si el nombre no es un recurso y 405 si el
-// método no es POST.
+// PerderAvisos está activo, 400 si el nombre no es un recurso o si
+// X-Version falta, no es un entero o es menor que 1, y 405 si el método
+// no es POST.
 // Si el otro nodo no contesta: no aplica; esta llamada es la que recibe. Un
 // POST que no llega no marca nada y no escribe invalidacion_perdida. No se
 // reintenta. El cerrojo cubre la marca. No se sostiene mientras se anota ni
 // mientras se escribe esta respuesta.
 // Aunque el aviso traiga X-Resultado=file_doesnt_exist, la copia se marca y
 // no se borra. La borra el GET siguiente, si el origen responde 404.
-// El aviso anota la versión aunque no haya copia (F2-R20). Solo sube el
-// número: un aviso de versión menor, o sin X-Version, no pisa una anotación
-// que ya tiene versión. Igual marca la copia. Si había marca de ausencia,
-// el aviso la borra: el pedido siguiente vuelve a preguntar.
+// El aviso anota la versión aunque no haya copia, si hay bajada en vuelo
+// (F2-R20). Un nombre que este nodo no tiene, no está bajando y nunca
+// anotó no deja entrada. Solo sube el número: un aviso de versión menor
+// no pisa una anotación que ya tiene versión. Igual marca la copia. Si
+// había marca de ausencia, el aviso la borra: el pedido siguiente vuelve
+// a preguntar. Un X-Version ilegible no aplica: si había bajada en vuelo,
+// esa bajada no guarda.
 // Si aplica, saca de enVuelo la bajada de ese nombre. Quien ya esperaba
 // sigue en esa bajada. Un pedido que llega después abre otra. Un aviso
 // perdido (202) no saca la entrada.
@@ -356,7 +372,16 @@ func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pedido := r.Header.Get(protocolo.CabPedidoID)
-	version, _ := strconv.Atoi(r.Header.Get(protocolo.CabVersion))
+	version, malVersion := strconv.Atoi(r.Header.Get(protocolo.CabVersion))
+	if malVersion != nil || version < 1 {
+		b.mu.Lock()
+		if v := b.enVuelo[recurso]; v != nil {
+			v.noGuardar = true
+		}
+		b.mu.Unlock()
+		http.Error(w, "versión no válida", http.StatusBadRequest)
+		return
+	}
 	borrado := r.Header.Get(protocolo.CabResultado) == protocolo.FileDoesntExist
 
 	b.mu.Lock()
@@ -373,20 +398,29 @@ func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 		versionLocal = el.Value.(*copia).version
 	}
 	pierde := b.pierdeAvisos
+	cambio := false
 	if !pierde {
 		if el != nil && el.Value.(*copia).ausente {
 			b.sacar(el)
+			cambio = true
 		} else if habia {
 			el.Value.(*copia).invalidada = true
+			cambio = true
 		}
-		if av, ok := b.avisos[recurso]; !ok || version > av.version {
-			b.avisos[recurso] = avisoVisto{version: version, borrado: borrado}
+		_, hayCopia := b.copias[recurso]
+		_, hayVuelo := b.enVuelo[recurso]
+		_, yaAnotado := b.avisos[recurso]
+		if hayCopia || hayVuelo || yaAnotado || el != nil {
+			if av, ok := b.avisos[recurso]; !ok || version > av.version {
+				b.avisos[recurso] = avisoVisto{version: version, borrado: borrado}
+				cambio = true
+			}
 		}
 		delete(b.enVuelo, recurso)
 	}
 	b.mu.Unlock()
 	suelto = true
-	if !pierde {
+	if !pierde && cambio {
 		b.volcar()
 	}
 
@@ -724,6 +758,8 @@ func (b *Borde) cerrarBajada(recurso string, v *bajada, e Entrega) {
 // del otro lado hay otra caché o el origen. Si este nodo está pegado
 // al origen y el primario no contesta, pedirArriba prueba el respaldo.
 // Si el otro nodo no contesta: timeout o nodo_caido y STALE_LIMIT.
+// Si el mensaje llegó y no se puede usar: respuesta_invalida y rechaza.
+// Si siguiente contestó 503 rechaza: siguiente_rechaza y STALE_LIMIT.
 func (b *Borde) traer(pedido, recurso string, baj *bajada, revalidar bool, versionLocal int) Entrega {
 	cab := map[string]string{protocolo.CabPedidoID: pedido}
 	if revalidar {
@@ -732,6 +768,9 @@ func (b *Borde) traer(pedido, recurso string, baj *bajada, revalidar bool, versi
 	resp, destino, err := b.pedirArriba(pedido, recurso, cab)
 	if err != nil {
 		return b.sinOrigen(pedido, recurso, destino, err)
+	}
+	if siguienteRechazo(resp) {
+		return b.siguienteNoEntrega(pedido, recurso, destino)
 	}
 	switch resp.Estado {
 	case http.StatusNotFound:
@@ -771,7 +810,7 @@ func (b *Borde) traer(pedido, recurso string, baj *bajada, revalidar bool, versi
 			}
 			registro.Registrar(b.nombre, pedido, "revalida", datos...)
 		}
-		return b.guardar(pedido, recurso, version, resp.Cuerpo)
+		return b.guardar(pedido, recurso, version, resp.Cuerpo, baj)
 	default:
 		registro.Registrar(b.nombre, pedido, "respuesta_invalida",
 			registro.D("destino", destino), registro.D("causa", "estado_"+strconv.Itoa(resp.Estado)))
@@ -857,6 +896,8 @@ func (b *Borde) renovar(pedido, recurso string, baj *bajada, versionLocal, versi
 // bajarTrasRevalidaSinCopia pide el archivo entero porque el 304 no trajo
 // bytes y la copia ya no se puede renovar. Un intento, sin X-Version-Local.
 // Si el otro nodo no contesta: timeout o nodo_caido y STALE_LIMIT.
+// Si el mensaje llegó y no se puede usar: respuesta_invalida y rechaza.
+// Si siguiente contestó 503 rechaza: siguiente_rechaza y STALE_LIMIT.
 func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, baj *bajada, versionLocal, versionOrigen int) Entrega {
 	registro.Registrar(b.nombre, pedido, "revalida",
 		registro.D("recurso", recurso), registro.D("version_local", versionLocal),
@@ -867,6 +908,9 @@ func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, baj *bajada, v
 	resp, destino, err := b.pedirArriba(pedido, recurso, cab)
 	if err != nil {
 		return b.sinOrigen(pedido, recurso, destino, err)
+	}
+	if siguienteRechazo(resp) {
+		return b.siguienteNoEntrega(pedido, recurso, destino)
 	}
 	switch resp.Estado {
 	case http.StatusNotFound:
@@ -883,7 +927,7 @@ func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, baj *bajada, v
 		if resp.Cabeceras.Get(protocolo.CabResultado) == protocolo.SirveObsoleta {
 			return b.pasarObsoleta(pedido, recurso, version, resp.Cuerpo)
 		}
-		return b.guardar(pedido, recurso, version, resp.Cuerpo)
+		return b.guardar(pedido, recurso, version, resp.Cuerpo, baj)
 	default:
 		registro.Registrar(b.nombre, pedido, "respuesta_invalida",
 			registro.D("destino", destino), registro.D("causa", "estado_"+strconv.Itoa(resp.Estado)))
@@ -906,9 +950,10 @@ func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, baj *bajada, v
 // vencimiento ya pasó. El cerrojo no cubre el registro. Si hay pánico con
 // el cerrojo tomado, el defer lo suelta.
 //
-// Entra: pedido, recurso, versión y bytes. Sale: miss con esos bytes.
+// Entra: pedido, recurso, versión, bytes y la bajada que trajo esos bytes.
+// Sale: miss con esos bytes.
 // Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
-func (b *Borde) guardar(pedido, recurso string, version int, datos []byte) Entrega {
+func (b *Borde) guardar(pedido, recurso string, version int, datos []byte, baj *bajada) Entrega {
 	b.mu.Lock()
 	suelto := false
 	defer func() {
@@ -917,6 +962,14 @@ func (b *Borde) guardar(pedido, recurso string, version int, datos []byte) Entre
 		}
 	}()
 	b.purgarAusenciasVencidas()
+	if baj != nil && baj.noGuardar {
+		b.mu.Unlock()
+		suelto = true
+		registro.Registrar(b.nombre, pedido, "no_guarda",
+			registro.D("recurso", recurso), registro.D("causa", "aviso_en_vuelo"),
+			registro.D("version", version))
+		return Entrega{Resultado: protocolo.Miss, Version: version, Bytes: clonar(datos)}
+	}
 	if av, ok := b.avisos[recurso]; ok && av.version >= 1 && version < av.version {
 		b.mu.Unlock()
 		suelto = true
@@ -1035,7 +1088,7 @@ func (b *Borde) noExiste(pedido, recurso string, baj *bajada, destino string, ve
 			return b.aplicarLimite(pedido, recurso)
 		}
 	}
-	if b.enVuelo[recurso] != baj {
+	if (baj != nil && baj.noGuardar) || b.enVuelo[recurso] != baj {
 		b.mu.Unlock()
 		suelto = true
 		registro.Registrar(b.nombre, pedido, "no_guarda",
@@ -1228,10 +1281,19 @@ func (b *Borde) tomarPrimarioDeVuelta() bool {
 	return true
 }
 
-// anotarFalloPrimario deja timeout, nodo_caido o el estado que no es
-// contestación. El GET al respaldo sale después.
+// anotarFalloPrimario deja timeout, nodo_caido, respuesta_invalida o el
+// estado que no es contestación. El GET al respaldo sale después.
+// Un error que no es silencio de transporte no se anota como nodo_caido:
+// el primario habló, o la pregunta ni salió.
 func (b *Borde) anotarFalloPrimario(pedido string, resp *protocolo.Respuesta, err error) {
 	if err != nil {
+		if !silencioDeTransporte(err) {
+			causa := causaIlegible(err)
+			registro.Registrar(b.nombre, pedido, "respuesta_invalida",
+				registro.D("destino", "siguiente"), registro.D("causa", causa),
+				registro.D("detalle", detalleError(err)))
+			return
+		}
 		registro.Registrar(b.nombre, pedido, claseFallo(err), registro.D("destino", "siguiente"))
 		return
 	}
@@ -1252,6 +1314,57 @@ func claseFallo(err error) string {
 	return clase
 }
 
+// silencioDeTransporte: el cable no abrió, se cortó o venció el plazo.
+// Cualquier otro error no es silencio: alguien mandó bytes que no se
+// pueden usar, o la pregunta ni salió.
+func silencioDeTransporte(err error) bool {
+	var f *transporte.Fallo
+	return errors.As(err, &f)
+}
+
+// causaIlegible nombra por qué el mensaje no se pudo usar.
+// mensaje_ilegible: llegaron bytes y no son una respuesta HTTP.
+// cuerpo_grande: el marco o el cuerpo pasan del tope.
+// direccion: la dirección no es una IP literal; no se llegó a marcar.
+// plazo: el plazo no era mayor que cero; tampoco se marcó.
+func causaIlegible(err error) string {
+	switch {
+	case errors.Is(err, transporte.ErrGrande), errors.Is(err, protocolo.ErrCuerpoGrande):
+		return "cuerpo_grande"
+	case errors.Is(err, transporte.ErrDireccion):
+		return "direccion"
+	case errors.Is(err, transporte.ErrPlazo):
+		return "plazo"
+	default:
+		return "mensaje_ilegible"
+	}
+}
+
+// detalleError deja el texto del error en un solo campo del historial.
+func detalleError(err error) string {
+	return strings.ReplaceAll(err.Error(), " ", "_")
+}
+
+// siguienteRechazo: siguiente contestó 503 con X-Resultado=rechaza.
+// Esa fuente no entregó el archivo. No es una respuesta ilegible.
+func siguienteRechazo(resp *protocolo.Respuesta) bool {
+	return resp != nil &&
+		resp.Estado == http.StatusServiceUnavailable &&
+		resp.Cabeceras.Get(protocolo.CabResultado) == protocolo.Rechaza
+}
+
+// siguienteNoEntrega anota que siguiente rechazó y aplica STALE_LIMIT
+// con la copia local. El origen no entregó el archivo por esa cadena.
+//
+// Entra: el pedido, el recurso y el destino que rechazó.
+// Sale: sirve_obsoleta o rechaza.
+// Si el otro nodo no contesta: no aplica; siguiente sí contestó.
+func (b *Borde) siguienteNoEntrega(pedido, recurso, destino string) Entrega {
+	registro.Registrar(b.nombre, pedido, "siguiente_rechaza",
+		registro.D("recurso", recurso), registro.D("destino", destino))
+	return b.aplicarLimite(pedido, recurso)
+}
+
 // pasarObsoleta entrega lo que `siguiente` sirvió como obsoleto. No
 // guarda ni renueva el TTL: esa copia no está confirmada.
 //
@@ -1265,14 +1378,26 @@ func (b *Borde) pasarObsoleta(pedido, recurso string, version int, datos []byte)
 	return Entrega{Resultado: protocolo.SirveObsoleta, Version: version, Bytes: clonar(datos)}
 }
 
-// sinOrigen anota el fallo de transporte hacia ese destino y aplica
-// STALE_LIMIT. La copia, si la hay, se queda. Si el destino es
-// respaldo, el fallo del primario ya se anotó en pedirArriba.
+// sinOrigen anota el fallo hacia ese destino. Si es silencio de
+// transporte (timeout o nodo_caido), aplica STALE_LIMIT. Si el mensaje
+// llegó y no se puede usar, o la pregunta ni salió, anota
+// respuesta_invalida y rechaza: eso no es silencio. La copia, si la
+// hay, se queda. Si el destino es respaldo, el fallo del primario ya
+// se anotó en pedirArriba.
 //
-// Entra: el pedido, el recurso, el destino y el error de transporte.
+// Entra: el pedido, el recurso, el destino y el error del intento.
 // Sale: sirve_obsoleta o rechaza.
 // Si el otro nodo no contesta: esta función es ese camino.
 func (b *Borde) sinOrigen(pedido, recurso, destino string, err error) Entrega {
+	if !silencioDeTransporte(err) {
+		causa := causaIlegible(err)
+		registro.Registrar(b.nombre, pedido, "respuesta_invalida",
+			registro.D("destino", destino), registro.D("causa", causa),
+			registro.D("detalle", detalleError(err)))
+		registro.Registrar(b.nombre, pedido, "rechaza",
+			registro.D("recurso", recurso), registro.D("causa", causa))
+		return Entrega{Resultado: protocolo.Rechaza}
+	}
 	clase := claseFallo(err)
 	registro.Registrar(b.nombre, pedido, clase, registro.D("destino", destino))
 	return b.aplicarLimite(pedido, recurso)
