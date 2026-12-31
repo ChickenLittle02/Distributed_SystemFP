@@ -105,7 +105,9 @@ ok      github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte        
 
 Estas pruebas no cubren el `GET` del borde, el historial ni la caché. El historial es F2-S01, el HTTP de los canales es F2-S02 y el `GET` del borde es F2-R03, probado en `fase2/borde`.
 
-- Tareas: F2-R02 (Rubén; revisa Samy). El 31 dic se contestó la observación de la reserva: queda como límite, y las dos pruebas nuevas cubren `ErrGrande` en `Recibir` y el `timeout` dentro de `Marcar`. Sigue en `[~]` hasta que Samy re-revise. F2-S02 manda el HTTP por estas operaciones.
+Corrida de Samy del 31 dic, en macOS. `TestMarcarSinAceptarEsTimeout` no compilaba ahí: `syscall.SOCK_CLOEXEC` solo existe en Linux, y con ese error no corría ninguna prueba del paquete. `escucharColaCorta` abre ahora el socket sin esa bandera y llama a `syscall.CloseOnExec`, que existe en los dos sistemas. La prueba comprueba lo mismo. `go test ./fase2/transporte -race -count=3` pasa en macOS, y `GOOS=linux go vet ./fase2/transporte` no da errores.
+
+- Tareas: F2-R02 (Rubén; revisa Samy). El 31 dic se contestó la observación de la reserva: queda como límite, y las dos pruebas nuevas cubren `ErrGrande` en `Recibir` y el `timeout` dentro de `Marcar`. Samy re-revisó el 31 dic: cerrada. F2-S02 manda el HTTP por estas operaciones.
 
 
 ## fase2/registro
@@ -279,7 +281,7 @@ En Docker, red `p20`, `fase2/config.docker.ciudades.json`, un `docker run` por n
 | Chromium A, el mismo momento | el archivo; `b983ba` en `borde-2`; no hay `contesta_dns` nueva de `172.28.1.60` | Chromium guarda las dos IP y usa la segunda, como un navegador. |
 | 8 s después, DNS de A | solo `172.28.2.22`; `wget` pide `apunte-2.txt` a `borde-2` | Un borde que deja de latir sale de la respuesta al vencer la concesión. |
 
-Qué no cierra la casilla: `cmd/demo` y `cliente -dns` llevan resolutor y selector; la casilla y este mapa siguen diciendo «DNS mínimo» y «una sola IP»; la lista de la casilla es la de F2-J12 y con directorios el DNS da los vivos. F2-S19 sigue en `[~]`. F2-S20 y F2-J09 no se cierran aquí.
+Qué no cierra la casilla: `cmd/demo` y `cliente -dns` llevan resolutor y selector; la casilla y este mapa siguen diciendo «DNS mínimo» y «una sola IP»; la lista de la casilla es la de F2-J12 y con directorios el DNS da los vivos. F2-S19 sigue en `[~]`. F2-S20 y F2-J09 no se cierran aquí. El 31 dic, más tarde, Samy contestó las tres: `docs/fase2/decisiones.md`, entrada «Observaciones de Rubén sobre el diseño, el diagrama y el DNS: qué cambió».
 
 ## fase2/config
 
@@ -1290,10 +1292,10 @@ Las conexiones con cada nodo se prueban en su paquete: `fase2/borde/miembros_tes
 
 ## fase2/dns
 
-- Qué es: el DNS mínimo de la CDN (F2-S19) y el lado de quien pregunta.
+- Qué es: el servidor DNS del nombre de la CDN (F2-S19) y el lado de quien pregunta. Contesta con todas las IP vivas, no con una sola: lo aceptó Rubén el 31 dic.
 - Dónde: `fase2/dns/mensaje.go` (los bytes de la RFC 1035, a mano), `servidor.go` y `resolutor.go`. El servidor corre dentro de `cmd/directorio` si la fila de ese directorio trae `dns`. Se prueba con `go test ./fase2/dns`.
 - Qué hace el servidor: contesta por UDP registros A de `nombre_cdn` (`cdn.ejemplo.com`) con los bordes vigentes en la tabla de ese directorio, con TTL de 1 s. Van primero los bordes de la red de quien pregunta (comparte los primeros `red_bits` bits, 24) y después los demás; cada grupo rota para repartir. Salen como mucho 16 IP, para caber en 512 bytes. Otro tipo de registro, como AAAA: sin error y sin registros. Otro nombre: `NXDOMAIN`. Ningún borde vivo: `SERVFAIL`. Mensaje mal formado: `FORMERR`. Anota `contesta_dns`.
-- Qué hace el resolutor: pregunta a los directorios en orden, un envío a cada uno, con medio `timeout_segundos` de plazo. El que calla, contesta con error o no da ninguna IP queda al final durante `evitar_borde_segundos`. Anota `resuelve` o `no_resuelve`. Lo usa `cmd/cliente -dns`: ese cliente conoce solo el nombre y los servidores DNS, y prueba las IP en el orden que llegan.
+- Qué hace el resolutor: pregunta a los directorios en orden, un envío a cada uno, con medio `timeout_segundos` de plazo. El que calla, contesta con error o no da ninguna IP queda al final durante `evitar_borde_segundos`. Anota `resuelve` o `no_resuelve`. Lo usa `cmd/cliente -dns`: ese cliente conoce solo el nombre y los servidores DNS, y prueba las IP en el orden que llegan. Es una herramienta de prueba: hace sin navegador el camino del lector y deja `pedido_id` en el historial. El lector de verdad es un navegador, que usa el resolver del sistema y no lleva este código (corrida con Chromium, F2-S20).
 - Por qué: un navegador no lleva la lista de bordes, solo un nombre. Decisión: entrada del 26 dic «El DNS vive en el directorio y da varias IP», que también explica por qué se dan todas las IP y no una sola.
 - Qué no hace: no abre sockets (`transporte/udp.go`), no contesta por TCP, no reenvía preguntas de otros nombres y no guarda respuestas. Un registro A no lleva puerto: un borde que no atiende al lector en `puerto_lector` no se da por DNS.
 

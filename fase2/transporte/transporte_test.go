@@ -302,10 +302,12 @@ func TestMarcarSinAceptarEsTimeout(t *testing.T) {
 // acepta. El puerto lo elige el sistema. Quien llama cierra el fd.
 func escucharColaCorta(t *testing.T) (string, func()) {
 	t.Helper()
-	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	// CloseOnExec aparte: SOCK_CLOEXEC solo existe en Linux y en macOS no compila.
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	syscall.CloseOnExec(fd)
 	cerrar := func() { _ = syscall.Close(fd) }
 	if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err != nil {
 		cerrar()

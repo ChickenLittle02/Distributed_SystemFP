@@ -847,7 +847,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: la observación 2 de F2-R06, el `503` de la intermedia viva. `Reconciliar` sigue su propio camino. F2-R06 queda en `[~]` hasta que Samy re-revise y hasta contestar esa segunda observación. El 30 dic se contestó esa observación: un `503` con `X-Resultado=rechaza` aplica `STALE_LIMIT`. Detalle en la entrada del 30 dic «Un 503 rechaza de siguiente aplica STALE_LIMIT». El mismo día la sección 8 separa el aviso del `GET`: el `GET` anota `respuesta_invalida`. Detalle en la entrada del 30 dic «La sección 8 separa el mensaje ilegible del aviso y el del GET».
 - Dónde está en el código: `fase2/borde/borde.go` (`sinOrigen`, `anotarFalloPrimario`, `silencioDeTransporte`, `causaIlegible`, `detalleError`). La prueba es `TestMensajeIlegibleNoSirveObsoleta` en `fase2/borde/borde_test.go`. Qué comprueba, y la corrida del 30 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo. Detalle en la entrada del 31 dic «Samy re-revisa los arreglos de Rubén del 30 y 31 dic».
 
 ### 2026-12-30 — Un 503 rechaza de siguiente aplica STALE_LIMIT
 
@@ -857,7 +857,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: los demás estados raros (`500`, etc.) y la nota de Samy de que, con respaldo, un estado raro del primario puede terminar en `STALE_LIMIT` y sin respaldo ese mismo estado rechaza directo, salvo el `503 rechaza` que este cambio cubre. `Reconciliar` sigue su propio camino. F2-R06 queda en `[~]` hasta que Samy re-revise.
 - Dónde está en el código: `fase2/borde/borde.go` (`traer`, `bajarTrasRevalidaSinCopia`, `siguienteRechazo`, `siguienteNoEntrega`, `aplicarLimite`). La prueba es `TestIntermediaVivaRechazaDentroDelLimiteSirveObsoleta` en `fase2/borde/borde_test.go`. Qué comprueba, y la corrida del 30 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo. Detalle en la entrada del 31 dic «Samy re-revisa los arreglos de Rubén del 30 y 31 dic».
 
 ### 2026-12-30 — El hash del volumen se recalcula y un sirve_obsoleta no confirma la copia
 
@@ -867,7 +867,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: al cargar no se mira la capacidad. Las ramas `volumen_error` de lectura y de formato siguen sin prueba propia; la de hash sí la tiene `TestVolumenHashDistintoNoCarga`. Cada `hit` sigue reescribiendo el mapa entero. Si `siguiente` calla en el pase, se deja lo cargado y no se aplica `STALE_LIMIT` ahí. F2-R24 queda en `[~]` hasta que Samy re-revise.
 - Dónde está en el código: `fase2/borde/volumen.go` (`cargarVolumen`, `Reconciliar`). Las pruebas son `TestVolumenHashDistintoNoCarga` y `TestVolumenSirveObsoletaNoTiraCopia`, con n=2, 3 y 4. Qué comprueban, y la corrida del 30 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Al cargar el volumen se recalcula el hash» y «Un sirve_obsoleta en la reconciliación no tira la copia».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo. Detalle en la entrada del 31 dic «Samy re-revisa los arreglos de Rubén del 30 y 31 dic».
 
 ### 2026-12-30 — La sección 5 nombra hasta cuándo el primario está apartado
 
@@ -877,7 +877,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no cambia el failover (F2-R17). La fila «Lista de miembros» y la del directorio siguen como las dejó Samy el 28 dic. F2-R09 queda en `[~]` hasta que Samy re-revise. El 30 dic se contestó F2-R11 en la entrada «La sección 7 nombra la copia marcada, las cinco ramas y respaldo_no_confirma». El mismo día se contestó F2-R12 en la entrada «La sección 8 separa el mensaje ilegible del aviso y el del GET».
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 5. El código sigue en `fase2/borde/borde.go` (`primarioHasta`). El porqué de la ventana, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si el primario no contesta, el nodo pegado al origen pide al respaldo».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo.
 
 ### 2026-12-30 — La sección 7 nombra la copia marcada, las cinco ramas y respaldo_no_confirma
 
@@ -887,7 +887,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no cambia el failover (F2-R17). El caso 7 de la tabla sigue diciendo «pregunta»; el párrafo de abajo es el que separa los dos caminos. F2-R11 queda en `[~]` hasta que Samy re-revise. El 30 dic se contestó F2-R12 en la entrada «La sección 8 separa el mensaje ilegible del aviso y el del GET».
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 7. El código sigue en `fase2/borde/borde.go` (`Pedir`, `noExiste`). La prueba de la copia marcada es `TestCopiaInvalidadaNoMandaVersionLocal`. La del `404` vacío del respaldo es `TestRespaldoVacioNoBorraLaCopia`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida» y «Texto congelado de invalidar y de revalidar (F2-J03)».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo.
 
 ### 2026-12-30 — La sección 8 separa el mensaje ilegible del aviso y el del GET
 
@@ -897,7 +897,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no cambia cómo el origen anota el aviso ni cómo el respaldo pide la bitácora. F2-R12 queda en `[~]` hasta que Samy re-revise. El 31 dic se contestó F2-R17 en la entrada «F2-R17 nombra arriba, prueba el 500 del primario y deja el límite de los 150 ms».
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 8. El código del `GET` sigue en `fase2/borde/borde.go` (`sinOrigen`, `anotarFalloPrimario`). El del aviso, en `fase2/borde/borde.go` (reenvío) y `fase2/origen/origen.go` (`invalidar`). La prueba del `GET` es `TestMensajeIlegibleNoSirveObsoleta`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si siguiente calla, STALE_LIMIT decide si se entrega la copia vencida».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo.
 
 ### 2026-12-31 — F2-R17 nombra arriba, prueba el 500 del primario y deja el límite de los 150 ms
 
@@ -907,7 +907,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no cambia el failover. No cubre el caso sin respaldo, en el que ese mismo `500` es `respuesta_invalida` y `rechaza`. `TestVentanaNoPagaPlazoDelPrimario` puede seguir fallando si la máquina tarda más de 150 ms. F2-R17 queda en `[~]` hasta que Samy re-revise.
 - Dónde está: `fase2/borde/borde.go` (`arriba`, `pedirArriba`, `contestoGET`). La prueba nueva está en `fase2/borde/borde_test.go`. Qué comprueba, y la corrida del 31 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Si el primario no contesta, el nodo pegado al origen pide al respaldo».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo.
 
 ### 2026-12-31 — La receta de Docker usa config.docker.json y nombra tres ejecutables
 
@@ -917,7 +917,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no llena `respaldo` en `fase2/config.docker.json` (observación de F2-S22). No cambia el código de la caché. Un `docker run` sin red ni IP fija sigue sin ser un nodo de la red `p20`. F2-R15 sigue en `[x]`; queda la re-revisión de Samy de esta receta.
 - Dónde está: `docker/entrada.sh`, `Dockerfile`, `fase2/cmd/origen/main.go`, `fase2/cmd/borde/main.go`, `fase2/cmd/directorio/main.go`. La receta completa, y la corrida del 31 dic, están en `docs/fase2/codigo.md`, sección `Dockerfile` y `docker run`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «La receta de Docker usa config.docker.json».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo con el texto, leído contra `entrada.sh`, `Dockerfile` y los tres `main.go`. No se volvió a correr Docker en esta revisión.
 
 ### 2026-12-31 — Recibir reserva el largo anunciado; queda como límite
 
@@ -927,7 +927,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no cambia la reserva de `Recibir` ni la copia de `Enviar`. Varias conexiones que anuncien un largo grande siguen pudiendo ocupar esa memoria hasta que venza el plazo. `Enviar` por encima del tope sigue sin prueba. F2-R02 queda en `[~]` hasta que Samy re-revise.
 - Dónde está: `fase2/transporte/transporte.go` (`Recibir`, `Enviar`, `Marcar`, `MaxMensaje`). Las pruebas nuevas están en `fase2/transporte/transporte_test.go`. Qué comprueban, y la corrida del 31 dic, está en `docs/fase2/codigo.md`, sección `fase2/transporte`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Recibir aparta el largo que anuncia el otro lado».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo con el límite. Se corrigió una línea de la prueba nueva, que no compilaba en macOS. Detalle en la entrada del 31 dic «Samy re-revisa los arreglos de Rubén del 30 y 31 dic».
 
 ### 2026-12-31 — El aviso no anota un nombre nunca pedido, y un X-Version ilegible no aplica
 
@@ -937,7 +937,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Qué no resuelve: no pone un tope numérico a `avisos`. Una anotación de un nombre que sí se pidió, o que estaba en vuelo, sigue hasta que `guardar` o `noExiste` la saquen. El origen no cambia: sigue mandando `X-Version`. Un `400` del borde, si llegara, el origen lo anota `sin_respuesta` con `causa=estado_400`. F2-R20 queda en `[~]` hasta que Samy re-revise.
 - Dónde está: `fase2/borde/borde.go` (`aviso`, `bajada.noGuardar`, `guardar`, `noExiste`). Las pruebas están en `fase2/borde/borde_test.go`. Qué comprueban, y la corrida del 31 dic, está en `docs/fase2/codigo.md`, sección `fase2/borde`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El aviso no anota un nombre nunca pedido».
 - Implementa: Rubén
-- Revisa: Samy (pendiente)
+- Revisa: Samy (31 dic). De acuerdo con las dos reglas. Queda abierta una observación nueva sobre una bajada que vuelve tarde. Detalle en la entrada del 31 dic «Samy re-revisa los arreglos de Rubén del 30 y 31 dic».
 
 ### 2026-12-31 — F2-S01: las dos observaciones del historial quedan cerradas
 
@@ -1143,8 +1143,33 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Implementa: los dos, cuando llegue el código de la exposición
 - Revisa: el otro
 
+### 2026-12-31 — Observaciones de Rubén sobre el diseño, el diagrama y el DNS: qué cambió
 
+- Decisión: se corrige el texto y el dibujo en las diecinueve observaciones que Rubén dejó en F2-S10, S12, S13, S14, S15 y S19. No cambia el código: en todas, el código ya hacía lo que Rubén describe y el documento se había quedado en el 21 dic.
+  F2-S10 (2). La réplica y la bitácora salen del primario y llegan al respaldo. Hay un dibujo aparte con los directorios y el DNS. También entran las dos notas: el lector es un proceso, y el dibujo jerárquico muestra a la intermedia pidiendo al respaldo.
+  F2-S12 (4). Filas nuevas para el `GET` al respaldo y para el `GET` por archivo de la puesta al día. La regla de JSON nombra `/_bitacora`, `/_latido` y `/_nodos`, y la de rutas internas nombra las cinco y qué canal atiende cada una. Se añaden el `503 rechaza` de la intermedia, el `500` del `PUT` y el `400` del aviso mal formado (30 y 31 dic).
+  F2-S13 (3). El recorrido del `pedido_id` incluye el respaldo y la puesta al día. Añadir un borde es editar el JSON solo sin `directorios`. El cliente consulta la lista y no se anuncia; con `-dns` ni la consulta.
+  F2-S14 (3). «Siempre cambia de destino» vale dentro de un pedido. El latido y la puesta al día vuelven al mismo destino y se explica por qué no son reintentos. `file_doesnt_exist` es final. El cliente con `-dns` pasa al siguiente directorio.
+  F2-S15 (4). Cuarta huella del aviso: `nodo_caido` con `causa`. Con `directorios`, un borde fuera de la lista viva no recibe avisos, con la misma cota de 33 s, y el que vuelve se anuncia. La reconciliación prueba el respaldo. La confianza nombra el directorio y el DNS.
+  F2-S19 (3). `cliente -dns` y `cmd/demo` quedan como herramientas de prueba, y el lector es el navegador. El mapa ya no dice «DNS mínimo». La casilla lleva nota: varias IP, y de los bordes vivos.
+- Al escribir la confianza apareció algo que ninguna revisión había dicho: con `directorios`, quien alcance el canal de un directorio puede anunciarse como primario con una encarnación mayor, y los bordes bajarían de él. Sale de `aplicar` en `fase2/miembros/miembros.go`, que por cada rol se queda con la encarnación más alta. Se declara en la sección 4 como parte del modelo de confianza; se comprobó con una prueba temporal, que no queda en el repositorio: tras latir el primario y después un intruso con ese rol, el borde ve como primario la dirección del intruso.
+- Alternativas consideradas: dejar las correcciones para FIN-S01 y FIN-J01; quitar `dns.Resolutor` y que la demo use un navegador; autenticar el latido con una clave compartida.
+- Por qué esta: el informe del 1 de enero describe este diseño, y F2-J08 pide las ocho secciones revisadas por los dos. El resolutor sirve para probar el camino sin navegador y con `pedido_id` propio, y Chromium ya cubrió el del lector. Autenticar el latido es una pieza nueva, y todo el canal va en claro por decisión.
+- Qué no resuelve: el modelo sigue suponiendo que los mensajes llegan de quien dicen. F2-S10, S12, S13, S14, S15 y S19 quedan en `[~]` hasta que Rubén las vuelva a revisar.
+- Dónde está: `docs/fase2/diseno-nativo.md` (secciones 1 a 4), `docs/fase2/diagrama.md`, `docs/fase2/codigo.md` (`fase2/dns`) y `schedule.md`.
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
 
+### 2026-12-31 — Samy re-revisa los arreglos de Rubén del 30 y 31 dic
 
-
-
+- Decisión: se leyó cada arreglo contra el código y se corrieron sus pruebas con `-race`. Cierran F2-R02, R06, R09, R11, R12, R17 y R24. F2-R20 sigue en `[~]` por una observación nueva.
+  F2-R02. El límite de la reserva se acepta. `TestMarcarSinAceptarEsTimeout` no compilaba en macOS (`syscall.SOCK_CLOEXEC` es solo de Linux) y dejaba sin correr todo el paquete `transporte`. Se cambió por `syscall.CloseOnExec`. Es la única línea de código que toca esta revisión, y es de prueba.
+  F2-R06 y F2-R24. Cumplen. Los límites que nombran sus entradas se aceptan: con respaldo, un estado raro del primario puede acabar en `STALE_LIMIT` y sin respaldo rechaza; al cargar no se mira la capacidad; cada `hit` reescribe el mapa.
+  F2-R09, R11, R12 y R17. El texto coincide con `arriba()`, `pedirArriba`, `aplicarLimite` y `sinOrigen`.
+  F2-R20. Las dos reglas nuevas cumplen. Observación: una bajada que un aviso soltó puede volver tarde y dejar como `hit` la versión vieja. Pasos: (1) `p1` pide `a.txt` y el origen tarda en contestar la v1; (2) llega el aviso de la v2, que anota la versión y saca a `p1` de `enVuelo`; (3) `p2` baja la v2, y `guardar` borra la anotación; (4) LRU expulsa `a.txt`; (5) vuelve `p1`: no hay anotación ni copia con que comparar, y `guardar` deja la v1 fresca; (6) `p4` recibe `hit` con la v1. Se reprodujo con una prueba temporal, que no queda en el repositorio: `p4: hit "viejo"`. Es anterior a los cambios del 31 dic. Necesita que todo pase dentro del plazo de `p1` (2 s), y la copia vieja dura como mucho un TTL, 33 s.
+- Alternativas para F2-R20: que `guardar` compare `b.enVuelo[recurso] != baj`, como ya hace `noExiste`, y no guarde; que el aviso anote su versión en la propia `bajada` al soltarla, y `guardar` no acepte una menor; conservar la anotación mientras haya bajadas sueltas de ese nombre. La segunda es la que propone Samy: reusa el camino de `noGuardar` y no descarta una bajada suelta que sí traiga la versión nueva.
+- Por qué no se arregla aquí: es código de Rubén, y las observaciones de comportamiento las decide él.
+- Qué no resuelve: F2-R20 sigue abierta. No se volvió a correr Docker.
+- Dónde está: `fase2/transporte/transporte_test.go` (`escucharColaCorta`), `fase2/borde/borde.go` (`aviso`, `guardar`, `noExiste`).
+- Implementa: Samy
+- Revisa: Rubén (pendiente)
