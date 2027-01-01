@@ -44,8 +44,12 @@
 // El aviso entra por otro manejador: POST /_invalidar/<recurso>.
 // Aplicarlo marca la copia y no la borra. Anota la versión aunque no haya
 // copia, si hay bajada en vuelo, y solo si esa versión es mayor que la ya
-// anotada: un aviso de versión menor no baja el número. Un X-Version
-// ausente, ilegible o menor que 1 responde 400 y no aplica el aviso.
+// anotada: un aviso de versión menor no baja el número. Esa anotación no
+// se borra mientras siga en vuelo una bajada de ese nombre que el aviso
+// ya sacó de enVuelo: si LRU expulsa la versión nueva antes de que vuelva
+// la vieja, guardar todavía ve el número y no deja la vieja como hit.
+// Un X-Version ausente, ilegible o menor que 1 responde 400 y no aplica
+// el aviso.
 // Un PUT o un DELETE borra la marca de ausencia. El interruptor
 // PerderAvisos deja el aviso sin aplicar. En la intermedia, Canal atiende
 // también el GET de los bordes: si X-Version-Local coincide, 304 sin
@@ -69,6 +73,8 @@
 // hay una sola línea pide_origen. Archivos distintos no se juntan.
 // Al aplicar un aviso, esa entrada sale de enVuelo: quien ya esperaba
 // recibe la entrega de esa bajada, y un pedido posterior abre otra.
+// La bajada que salió queda contada en sueltas. Mientras ese conteo
+// no llegue a cero, guardar y noExiste no borran avisos de ese nombre.
 // Si el líder sale sin cerrar la bajada, un defer la cierra con rechaza
 // y saca la entrada. El cerrojo se suelta con defer: un pánico no deja
 // el nodo colgado.
@@ -172,6 +178,7 @@ type Borde struct {
 	pierdeAvisos  bool // el aviso llega, no se aplica y se responde 202
 	enVuelo       map[string]*bajada
 	avisos        map[string]avisoVisto
+	sueltas       map[string]int  // bajadas de ese nombre que un aviso sacó de enVuelo y todavía no cerraron
 	azar          func(n int) int // 0..n-1; nil usa math/rand
 	paquete       []config.Borde  // si no está vacío, el aviso se reenvía aquí
 	miembros      Miembros        // nil: direcciones de la configuración
@@ -189,6 +196,7 @@ type bajada struct {
 	entrega   Entrega
 	una       sync.Once
 	noGuardar bool // un aviso sin versión usable: esta bajada no deja hit
+	soltada   bool // un aviso aplicado sacó esta bajada de enVuelo
 }
 
 // Nuevo crea un borde. Si `volumen` está escrita, carga el mapa a memoria.
@@ -215,6 +223,7 @@ func Nuevo(nombre string, cfg *config.Config) *Borde {
 		ahora:     time.Now,
 		enVuelo:   map[string]*bajada{},
 		avisos:    map[string]avisoVisto{},
+		sueltas:   map[string]int{},
 		azar:      rand.Intn,
 	}
 	b.cargarVolumen()
@@ -415,6 +424,10 @@ func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 				b.avisos[recurso] = avisoVisto{version: version, borrado: borrado}
 				cambio = true
 			}
+		}
+		if v := b.enVuelo[recurso]; v != nil && !v.soltada {
+			v.soltada = true
+			b.sueltas[recurso]++
 		}
 		delete(b.enVuelo, recurso)
 	}
@@ -732,7 +745,9 @@ func (b *Borde) Pedir(pedido, recurso string) Entrega {
 // cerrarBajada deja la entrega, saca la entrada si sigue siendo esta
 // bajada y cierra listo. Se puede llamar dos veces: el líder la llama al
 // volver, y el defer la llama si el líder sale antes. listo se cierra
-// una sola vez. Si todavía no hay entrega, queda rechaza.
+// una sola vez. Si todavía no hay entrega, queda rechaza. Si un aviso
+// había soltado esta bajada, baja el conteo de sueltas; al llegar a
+// cero, si la copia ya alcanza la versión anotada, borra esa anotación.
 //
 // Entra: el nombre, la bajada y la entrega. Una entrega vacía quiere
 // decir que el líder no llegó a traer nada.
@@ -740,7 +755,12 @@ func (b *Borde) Pedir(pedido, recurso string) Entrega {
 // Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
 func (b *Borde) cerrarBajada(recurso string, v *bajada, e Entrega) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	suelto := false
+	defer func() {
+		if !suelto {
+			b.mu.Unlock()
+		}
+	}()
 	if v.entrega.Resultado == "" {
 		if e.Resultado == "" {
 			e = Entrega{Resultado: protocolo.Rechaza}
@@ -750,7 +770,58 @@ func (b *Borde) cerrarBajada(recurso string, v *bajada, e Entrega) {
 	if b.enVuelo[recurso] == v {
 		delete(b.enVuelo, recurso)
 	}
+	sacarAviso := false
+	if v.soltada {
+		v.soltada = false
+		n := b.sueltas[recurso] - 1
+		if n <= 0 {
+			delete(b.sueltas, recurso)
+			_, habia := b.avisos[recurso]
+			b.soltarAvisoSiPuede(recurso)
+			_, queda := b.avisos[recurso]
+			sacarAviso = habia && !queda
+		} else {
+			b.sueltas[recurso] = n
+		}
+	}
 	v.una.Do(func() { close(v.listo) })
+	b.mu.Unlock()
+	suelto = true
+	if sacarAviso {
+		b.volcar()
+	}
+}
+
+// soltarAvisoSiPuede borra la anotación si ya no queda una bajada suelta
+// de ese nombre y la copia, si está, ya alcanza la versión anotada.
+// Si no hay copia, la anotación se queda: la siguiente bajada todavía
+// tiene que compararse con ella.
+//
+// Entra: el nombre. Sale: nada.
+// Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
+// Quien llama tiene b.mu tomado.
+func (b *Borde) soltarAvisoSiPuede(recurso string) {
+	if b.sueltas[recurso] > 0 {
+		return
+	}
+	av, ok := b.avisos[recurso]
+	if !ok {
+		return
+	}
+	el, hay := b.copias[recurso]
+	if !hay {
+		return
+	}
+	c := el.Value.(*copia)
+	if c.ausente {
+		if av.borrado {
+			delete(b.avisos, recurso)
+		}
+		return
+	}
+	if c.version >= av.version {
+		delete(b.avisos, recurso)
+	}
 }
 
 // traer hace el GET de esa bajada. Un intento a siguiente, con el plazo
@@ -946,7 +1017,9 @@ func (b *Borde) bajarTrasRevalidaSinCopia(pedido, recurso string, baj *bajada, v
 // la bajada, el cliente recibe los bytes y no se guarda: no_guarda
 // causa=aviso_en_vuelo. Si ya hay una copia de versión mayor, tampoco se
 // reemplaza: la bajada anterior puede volver después de que otra guardó
-// la versión nueva. Al guardar se sacan las marcas de ausencia cuyo
+// la versión nueva. La anotación no se borra mientras quede una bajada
+// suelta de ese nombre: si LRU expulsa la copia nueva, la vieja todavía
+// tiene con qué compararse. Al guardar se sacan las marcas de ausencia cuyo
 // vencimiento ya pasó. El cerrojo no cubre el registro. Si hay pánico con
 // el cerrojo tomado, el defer lo suelta.
 //
@@ -1012,8 +1085,10 @@ func (b *Borde) guardar(pedido, recurso string, version int, datos []byte, baj *
 			registro.D("bytes", len(datos)), registro.D("capacidad", b.capacidad))
 		return Entrega{Resultado: protocolo.Miss, Version: version, Bytes: clonar(datos)}
 	}
-	if av, ok := b.avisos[recurso]; !ok || version >= av.version {
-		delete(b.avisos, recurso)
+	if b.sueltas[recurso] == 0 {
+		if av, ok := b.avisos[recurso]; !ok || version >= av.version {
+			delete(b.avisos, recurso)
+		}
 	}
 	expira := b.ahora().Add(b.plazoFrescura())
 	nueva := &copia{recurso: recurso, version: version, bytes: clonar(datos), hash: sha256.Sum256(datos), expira: expira}
@@ -1065,6 +1140,10 @@ func (b *Borde) politica() string {
 //     cambio. Este lector recibe el 404; la copia que otro guardó se queda
 //     y no se deja marca de ausencia.
 //
+// Si deja la marca, la anotación del aviso no se borra mientras quede una
+// bajada suelta de ese nombre: una bajada vieja que vuelva con bytes
+// todavía tiene que ver esa anotación.
+//
 // Entra: el pedido, el recurso, la bajada, quién contestó (`siguiente` o
 // `respaldo`) y la versión del borrado, o 0 si no vino.
 // Sale: file_doesnt_exist, o lo que diga STALE_LIMIT.
@@ -1112,7 +1191,9 @@ func (b *Borde) noExiste(pedido, recurso string, baj *bajada, destino string, ve
 		b.copias[recurso] = b.orden.PushBack(&copia{
 			recurso: recurso, ausente: true, expira: expira,
 		})
-		delete(b.avisos, recurso)
+		if b.sueltas[recurso] == 0 {
+			delete(b.avisos, recurso)
+		}
 	}
 	b.mu.Unlock()
 	suelto = true

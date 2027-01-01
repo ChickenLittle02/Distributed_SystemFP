@@ -2,7 +2,8 @@
 // STALE_LIMIT, colapso, volumen, respaldo e intermedia. Corren solas.
 // No levantan cmd/borde ni el origen real: eso es F2-J13.
 // Un aviso de un nombre nunca pedido no deja entrada. Un X-Version
-// ilegible responde 400 y no aplica.
+// ilegible responde 400 y no aplica. Una bajada suelta que vuelve
+// después de que LRU expulsó la versión nueva no deja la vieja como hit.
 package borde
 
 import (
@@ -1770,6 +1771,124 @@ func TestAvisoDuranteBajadaNoGuardaVersionVieja(t *testing.T) {
 			comprobarTodosElMismo(t, got, protocolo.Hit, "nuevo")
 			if b.orig.cuantos() != 2 {
 				t.Fatalf("los hits de la versión nueva no tenían que volver al origen, vio %d", b.orig.cuantos())
+			}
+		})
+	}
+}
+
+// dejarPasarGetsNuevos deja que los GET siguientes de ese origen
+// contesten. Quien ya estaba esperando el freno sigue esperando: esa
+// bajada capturó el canal antes de soltar el cerrojo del origen.
+func dejarPasarGetsNuevos(b *banco) {
+	b.orig.mu.Lock()
+	b.orig.espera = nil
+	b.orig.frenar = ""
+	b.orig.mu.Unlock()
+}
+
+// La bajada que un aviso soltó vuelve tarde: p2 ya guardó la versión
+// nueva, LRU expulsó a.txt, y p1 todavía trae la vieja. Esa versión
+// no puede quedar como hit. Corre con n=2, 3 y 4. El origen se queda
+// frenado solo en el primer GET de a.txt, para que p2 pueda bajar
+// mientras p1 sigue en vuelo.
+func TestBajadaSueltaTrasExpulsionNoGuardaVersionVieja(t *testing.T) {
+	for _, n := range nClientes {
+		t.Run(fmt.Sprintf("%d", n), func(t *testing.T) {
+			b := montar(t, 2*time.Second)
+			b.borde.capacidad = 5
+			b.orig.poner("a.txt", []byte("viejo"), 1)
+			entro, soltar := frenarOrigen(t, b, "a.txt")
+
+			espera := make(chan respuestaCliente, n)
+			go func() {
+				r, cuerpo := pedir(t, b.url+"/a.txt", "a1")
+				espera <- respuestaCliente{
+					pedido: "a1", recurso: "a.txt", estado: r.StatusCode,
+					resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+					eco: r.Header.Get(protocolo.CabPedidoID),
+				}
+			}()
+			select {
+			case <-entro:
+			case <-time.After(time.Second):
+				t.Fatal("la bajada no llegó al origen")
+			}
+			for i := 2; i <= n; i++ {
+				pedido := fmt.Sprintf("a1-%d", i)
+				go func() {
+					r, cuerpo := pedir(t, b.url+"/a.txt", pedido)
+					espera <- respuestaCliente{
+						pedido: pedido, recurso: "a.txt", estado: r.StatusCode,
+						resultado: r.Header.Get(protocolo.CabResultado), cuerpo: string(cuerpo),
+						eco: r.Header.Get(protocolo.CabPedidoID),
+					}
+				}()
+				esperarLinea(t, b, fmt.Sprintf("pedido=%s espera_bajada recurso=a.txt junto=a1", pedido))
+			}
+
+			b.orig.poner("a.txt", []byte("nuevo"), 2)
+			resp := avisar(t, b, "a.txt", "av2", "2", false)
+			if resp.Estado != http.StatusOK {
+				t.Fatalf("aviso durante la bajada: %d", resp.Estado)
+			}
+			dejarPasarGetsNuevos(b)
+
+			r, cuerpo := pedir(t, b.url+"/a.txt", "p2")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "nuevo" ||
+				r.Header.Get(protocolo.CabVersion) != "2" {
+				t.Fatalf("p2 tenía que bajar la versión nueva: %s v=%s %q",
+					r.Header.Get(protocolo.CabResultado), r.Header.Get(protocolo.CabVersion), cuerpo)
+			}
+			if v, ok := versionAnotada(b, "a.txt"); !ok || v != 2 {
+				t.Fatalf("tras guardar la versión nueva la anotación tenía que seguir en 2, ok=%v v=%d", ok, v)
+			}
+
+			b.orig.poner("b.txt", []byte("xxxxx"), 1)
+			r, cuerpo = pedir(t, b.url+"/b.txt", "pb")
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "xxxxx" {
+				t.Fatalf("b.txt: %s %q", r.Header.Get(protocolo.CabResultado), cuerpo)
+			}
+			log := logDe(t, b)
+			if !strings.Contains(log, "expulsion recurso=a.txt") {
+				t.Fatalf("LRU tenía que expulsar a.txt:\n%s", log)
+			}
+			if v, ok := versionAnotada(b, "a.txt"); !ok || v != 2 {
+				t.Fatalf("tras la expulsión la anotación tenía que seguir en 2, ok=%v v=%d", ok, v)
+			}
+
+			soltar()
+			for i := 0; i < n; i++ {
+				select {
+				case got := <-espera:
+					if got.estado != 200 || got.resultado != protocolo.Miss || got.cuerpo != "viejo" || got.eco != got.pedido {
+						t.Fatalf("%s: %d %s eco=%s %q", got.pedido, got.estado, got.resultado, got.eco, got.cuerpo)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("un pedido de la bajada anterior no terminó")
+				}
+			}
+			log = logDe(t, b)
+			if !strings.Contains(log, "pedido=a1 no_guarda recurso=a.txt causa=aviso_en_vuelo") {
+				t.Fatalf("la bajada suelta no tenía que guardar la versión vieja:\n%s", log)
+			}
+			if strings.Contains(log, "pedido=a1 guarda recurso=a.txt") {
+				t.Fatalf("la versión vieja no tenía que quedar guardada:\n%s", log)
+			}
+
+			r, cuerpo = pedir(t, b.url+"/a.txt", "p4")
+			if r.Header.Get(protocolo.CabResultado) == protocolo.Hit && string(cuerpo) == "viejo" {
+				t.Fatalf("p4 recibió hit de la versión vieja")
+			}
+			if r.Header.Get(protocolo.CabResultado) != protocolo.Miss || string(cuerpo) != "nuevo" ||
+				r.Header.Get(protocolo.CabVersion) != "2" {
+				t.Fatalf("p4 tenía que bajar la versión nueva: %s v=%s %q",
+					r.Header.Get(protocolo.CabResultado), r.Header.Get(protocolo.CabVersion), cuerpo)
+			}
+
+			hits := pedidosNporM(n, mPedidos, "ah", func(int) string { return "a.txt" })
+			comprobarTodosElMismo(t, pedirJuntos(t, b.url, hits), protocolo.Hit, "nuevo")
+			if b.orig.cuantos() != 4 {
+				t.Fatalf("tenían que ser cuatro GET (a1, p2, b.txt, p4), vio %d", b.orig.cuantos())
 			}
 		})
 	}

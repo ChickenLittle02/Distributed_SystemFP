@@ -12,6 +12,9 @@
 #   docker run --network p20 --ip 172.28.0.10 \
 #     -v "$PWD/fase2/config.docker.json:/app/fase2/config.json:ro" \
 #     IMAGEN origen -config fase2/config.json
+#   docker run --network p20 --ip 172.28.0.11 \
+#     -v "$PWD/fase2/config.docker.json:/app/fase2/config.json:ro" \
+#     IMAGEN origen -rol respaldo -config fase2/config.json
 #   docker run --network p20 --ip 172.28.0.21 \
 #     -v "$PWD/fase2/config.docker.json:/app/fase2/config.json:ro" \
 #     IMAGEN borde -nombre borde-1 -config fase2/config.json

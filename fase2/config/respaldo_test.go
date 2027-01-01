@@ -20,6 +20,25 @@ func TestConfiguracionDeEjemploConRespaldo(t *testing.T) {
 	}
 }
 
+// El JSON plano de Docker nombra al respaldo, con IP de la red p20
+// y otra carpeta. El proceso es origen -rol respaldo.
+func TestConfigDockerNombraRespaldo(t *testing.T) {
+	c, err := Cargar("../config.docker.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Respaldo != "172.28.0.11:8110" || c.RespaldoHTTP != "172.28.0.11:8010" {
+		t.Fatalf("respaldo %q http %q", c.Respaldo, c.RespaldoHTTP)
+	}
+	r, err := c.ParaRespaldo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Contenido != "contenido-respaldo" || c.Contenido != "contenido" {
+		t.Fatalf("contenido del respaldo %q, del primario %q", r.Contenido, c.Contenido)
+	}
+}
+
 // El JSON sin respaldo no arranca ese rol.
 func TestSinRespaldoNoHayRolRespaldo(t *testing.T) {
 	c, err := Cargar("../config.json")

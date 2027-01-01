@@ -2,7 +2,9 @@
   "origen_http": "172.28.0.10:8000",
   "origen_canal": "172.28.0.10:8100",
   "siguiente": "172.28.0.10:8100",
-  "respaldo": "",
+  "respaldo": "172.28.0.11:8110",
+  "respaldo_http": "172.28.0.11:8010",
+  "respaldo_contenido": "contenido-respaldo",
   "jerarquia": false,
   "intermedia": {
     "nombre": "intermedia",

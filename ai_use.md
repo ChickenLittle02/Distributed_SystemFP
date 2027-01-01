@@ -39,18 +39,23 @@ ai_use_fase2:
   used: true
   tools:
     - Claude Code
+    - Cursor
   activities:
     - discusión y revisión de las decisiones de la fase 2 (colapso de bajadas, aviso en vuelo, azar del TTL, intermedia, respaldo, persistencia, capacidad en bytes)
     - implementación del origen nativo, su estado en disco y el respaldo con un solo escritor (fase2/origen), del protocolo y del cliente con su selector
+    - implementación del transporte TCP, del borde (hit, miss, TTL, LRU, invalidación, revalidación, STALE_LIMIT, colapso, intermedia, volumen y failover al respaldo), de Docker, del arranque y de las corridas conjuntas F2-J01 a F2-J13
     - revisión de código del borde, con pruebas que reproducen cada observación antes de escribirla
-    - redacción de docs/fase2/diseno-nativo.md (secciones 1 a 4), la tabla nativa, el diagrama y las entradas de docs/fase2/decisiones.md
+    - redacción de docs/fase2/diseno-nativo.md (secciones 1 a 4 y 5 a 8), la tabla nativa, el diagrama y las entradas de docs/fase2/decisiones.md
     - del 26 al 28 dic: implementación del directorio de nodos vivos, el DNS, la lista indice.txt y la demo con fallos (fase2/directorio, fase2/miembros, fase2/dns, fase2/demo); tres arreglos del fallo parcial en el borde; respuesta a las observaciones de revisión con pruebas por el canal
     - del 28 dic: revisión del código del borde, del transporte y de las corridas conjuntas (F2-S17 y casillas F2-R y F2-J), repitiendo cada corrida y comprobando en el archivo cada observación antes de escribirla
     - del 31 dic: corrección de docs/fase2/diseno-nativo.md (secciones 1 a 4) y del diagrama con las observaciones de Rubén; re-revisión de sus arreglos del 30 y 31 dic; una línea de prueba portable a macOS
+    - del 20 dic al 1 ene: revisión de las casillas de Samy (origen, protocolo, cliente, respaldo, directorio, DNS, diagrama, diseño nativo y tabla), con corridas en Docker, Chromium y --dns cuando la casilla lo pedía
+    - del 30 dic al 1 ene: respuesta a las observaciones de Samy sobre el borde y el transporte, y llenado de config.docker.json con el respaldo
   verification:
     - go test ./fase2/... -race, con n = 2, 3 y 4 solicitantes y m = 4 pedidos donde el mecanismo atiende a varios
     - corridas con procesos reales (origen, respaldo, bordes) leyendo logs/ por pedido_id, anotadas en docs/fase2/codigo.md
+    - corridas en Docker de dos ciudades y de la receta plana, con Chromium y --dns, evidencia en logs/
     - revisión cruzada: cada entrada de docs/fase2/decisiones.md dice quién implementa y quién revisa
 ```
 
-Las reglas de la caché y del respaldo las decidieron los integrantes. Cada decisión de la fase 2 lleva en `docs/fase2/decisiones.md` sus alternativas y su porqué. El asistente escribió código y texto a partir de esas decisiones y no decide nada en tiempo de ejecución. Rubén añade aquí las herramientas que usó en su parte (F2-S16: él revisa que esté declarado).
+Las reglas de la caché y del respaldo las decidieron los integrantes. Cada decisión de la fase 2 lleva en `docs/fase2/decisiones.md` sus alternativas y su porqué. El asistente escribió código y texto a partir de esas decisiones y no decide nada en tiempo de ejecución. Claude Code cubre la parte de Samy. Cursor cubre la parte de Rubén: transporte, borde, Docker, arranque, corridas conjuntas y las revisiones de las casillas de Samy.
