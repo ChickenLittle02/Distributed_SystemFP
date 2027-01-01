@@ -1,3 +1,6 @@
+// Prueba del plan de arranque con directorios (26 dic): los directorios
+// van primero, antes del origen y de los bordes, para que cada nodo
+// encuentre a quién latir. Solo arma el plan: no lanza procesos.
 package arranque
 
 import (

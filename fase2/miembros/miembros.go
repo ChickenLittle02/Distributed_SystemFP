@@ -13,6 +13,10 @@
 //   - Del primario, el respaldo y la intermedia se recuerda la última
 //     dirección aunque salgan de la lista: el directorio puede no verlos y
 //     este nodo sí. El intento, su plazo y el respaldo siguen decidiendo.
+//   - Con el grupo `origenes` (1 ene) se recuerda cada origen por su nombre,
+//     y el rol y el mandato que anuncia pueden cambiar con el proceso vivo
+//     (Anunciar). La vista dice cuál es el primario vivo y cuántos
+//     directorios contestaron; no decide quién escribe.
 //
 // No hace: no abre sockets, no elige primario y no levanta a nadie.
 package miembros
@@ -50,9 +54,11 @@ type Vista struct {
 	callados map[string]bool
 	negados  map[string]bool // directorios que rechazan el latido por encarnación
 
-	mu      sync.Mutex
-	vivos   map[string]directorio.Nodo
-	ultimos map[string]directorio.Nodo // rol → último visto
+	mu          sync.Mutex
+	vivos       map[string]directorio.Nodo
+	ultimos     map[string]directorio.Nodo // rol → último visto
+	origenes    map[string]directorio.Nodo // nombre → último origen visto (primario o respaldo)
+	contestaron int                        // directorios que contestaron la última ronda
 }
 
 // Nueva crea la vista, sin llamar a nadie.
@@ -64,7 +70,7 @@ type Vista struct {
 // Si el otro nodo no contesta: no aplica.
 func Nueva(nombre string, cfg *config.Config, yo *directorio.Nodo) *Vista {
 	v := &Vista{nombre: nombre, dirs: append([]config.Directorio(nil), cfg.Directorios...), cada: cfg.CadaLatido(), callados: map[string]bool{}, negados: map[string]bool{},
-		vivos: map[string]directorio.Nodo{}, ultimos: map[string]directorio.Nodo{}}
+		vivos: map[string]directorio.Nodo{}, ultimos: map[string]directorio.Nodo{}, origenes: map[string]directorio.Nodo{}}
 	if yo != nil {
 		n := *yo
 		n.Nombre, n.Encarnacion = nombre, time.Now().UnixNano()
@@ -159,8 +165,98 @@ func (v *Vista) unaRonda(anunciar bool) int {
 			}
 		}
 	}
+	v.mu.Lock()
+	v.contestaron = contestaron
+	v.mu.Unlock()
 	v.aplicar(fotos)
 	return contestaron
+}
+
+// Contestaron es cuántos directorios contestaron la última ronda.
+//
+// Entra: nada. Sale: el número; 0 si este nodo no ve a ninguno.
+// Si el otro nodo no contesta: ese directorio no cuenta. Un origen que no
+// ve ningún directorio no asume el papel de escritor (fase2/origen).
+func (v *Vista) Contestaron() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.contestaron
+}
+
+// Anunciar cambia el rol y el mandato que este nodo dice en su latido. Lo
+// llama un origen del grupo cuando asume o cede el papel de escritor.
+//
+// Entra: el rol y el mandato. Sale: nada; viaja en el latido siguiente.
+// Si el otro nodo no contesta: no aplica; aquí no se llama a nadie.
+func (v *Vista) Anunciar(rol string, mandato int) {
+	v.ronda.Lock()
+	defer v.ronda.Unlock()
+	if v.yo != nil {
+		v.yo.Rol, v.yo.Mandato = rol, mandato
+	}
+}
+
+// Primario es el origen vivo que se anuncia como escritor, sin contar a
+// este nodo. Si hay más de uno, el de mandato mayor.
+//
+// Entra: nada. Sale: nombre, canal, mandato y si hay alguno.
+// Si el otro nodo no contesta: es la última lista; un primario cuya
+// concesión venció ya no sale.
+func (v *Vista) Primario() (nombre, canal string, mandato int, hay bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, n := range v.vivos {
+		if n.Rol != config.RolPrimario || n.Nombre == v.nombre {
+			continue
+		}
+		if !hay || n.Mandato > mandato || (n.Mandato == mandato && n.Nombre < nombre) {
+			nombre, canal, mandato, hay = n.Nombre, n.Canal, n.Mandato, true
+		}
+	}
+	return nombre, canal, mandato, hay
+}
+
+// Origenes son los orígenes que este nodo conoce por el directorio: los
+// vivos y, de los que salieron de la lista, su última dirección. Primero el
+// primario vivo de mandato mayor, luego los demás vivos y al final los que
+// ya no laten, cada grupo por nombre.
+//
+// Entra: nada. Sale: la lista; vacía si nunca se anunció ninguno.
+// Si el otro nodo no contesta: es la última lista. El intento y su plazo
+// siguen decidiendo: un origen que el directorio no ve puede contestar.
+func (v *Vista) Origenes() []config.Origen {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	type fila struct {
+		n     directorio.Nodo
+		clase int // 0 primario vivo, 1 respaldo vivo, 2 ya no late
+	}
+	var filas []fila
+	for nombre, n := range v.origenes {
+		clase := 2
+		if vivo, ok := v.vivos[nombre]; ok && (vivo.Rol == config.RolPrimario || vivo.Rol == config.RolRespaldo) {
+			n, clase = vivo, 1
+			if vivo.Rol == config.RolPrimario {
+				clase = 0
+			}
+		}
+		filas = append(filas, fila{n, clase})
+	}
+	sort.Slice(filas, func(i, j int) bool {
+		a, b := filas[i], filas[j]
+		if a.clase != b.clase {
+			return a.clase < b.clase
+		}
+		if a.clase == 0 && a.n.Mandato != b.n.Mandato {
+			return a.n.Mandato > b.n.Mandato
+		}
+		return a.n.Nombre < b.n.Nombre
+	})
+	out := make([]config.Origen, 0, len(filas))
+	for _, f := range filas {
+		out = append(out, config.Origen{Nombre: f.n.Nombre, HTTP: f.n.Direccion, Canal: f.n.Canal})
+	}
+	return out
 }
 
 // ponerDirecciones cambia la IP anunciada por la que este nodo usa de
@@ -228,6 +324,11 @@ func (v *Vista) aplicar(fotos []*directorio.Foto) {
 	}
 	for rol, n := range masNuevo {
 		v.ultimos[rol] = n
+	}
+	for _, n := range union {
+		if n.Rol == config.RolPrimario || n.Rol == config.RolRespaldo {
+			v.origenes[n.Nombre] = n
+		}
 	}
 	ahora := resumen(v.vivos)
 	v.mu.Unlock()

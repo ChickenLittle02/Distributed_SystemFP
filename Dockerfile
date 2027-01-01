@@ -1,4 +1,10 @@
 # Imagen de un nodo de la fase 2 (F2-R15): origen, borde o directorio.
+# Desde el 1 ene (EXP-R04) trae además `panel`, la página de la
+# exposición, y `cliente`, un lector de línea de órdenes; y copia también
+# config.docker.expo.json, la red de la exposición. Las lecturas que usa
+# la página (GET /_estado del origen, GET /_copias del borde) van dentro
+# de los binarios de siempre. El historial de cada nodo se ve con
+# `docker logs <nodo>` y en logs/<nodo>.log. Receta: docs/fase2/exposicion.md.
 # Un docker run arranca un solo proceso. No hay compose.
 # El proceso escucha en 0.0.0.0 y el puerto de la configuración
 # (P20_ESCUCHA), para que docker -p alcance el socket. Quien marca a
@@ -14,12 +20,14 @@ COPY go.mod ./
 COPY fase2 ./fase2
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/origen ./fase2/cmd/origen \
  && CGO_ENABLED=0 GOOS=linux go build -o /out/borde ./fase2/cmd/borde \
- && CGO_ENABLED=0 GOOS=linux go build -o /out/directorio ./fase2/cmd/directorio
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/directorio ./fase2/cmd/directorio \
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/cliente ./fase2/cmd/cliente \
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/panel ./fase2/cmd/panel
 
 FROM alpine:3.20
 RUN mkdir -p /app/contenido /app/logs /app/volumen /app/fase2
-COPY --from=build /out/origen /out/borde /out/directorio /usr/local/bin/
-COPY fase2/config.json fase2/config.docker.json /app/fase2/
+COPY --from=build /out/origen /out/borde /out/directorio /out/cliente /out/panel /usr/local/bin/
+COPY fase2/config.json fase2/config.docker.json fase2/config.docker.expo.json /app/fase2/
 COPY docker/entrada.sh /entrada.sh
 RUN chmod +x /entrada.sh
 WORKDIR /app

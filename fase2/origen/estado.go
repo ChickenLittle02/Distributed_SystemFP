@@ -44,6 +44,7 @@ type Linea struct {
 	Version int    `json:"version"`
 	Hash    string `json:"hash"` // sha256 en hexadecimal; vacío si se borró
 	Borrado bool   `json:"borrado"`
+	Mandato int    `json:"mandato,omitempty"` // con `origenes`: el turno del escritor que la apuntó
 }
 
 type estadoGuardado struct {
@@ -57,6 +58,10 @@ type archivoJSON struct {
 	Seq      int              `json:"seq"`
 	Recursos []estadoGuardado `json:"recursos"`
 	Bitacora []Linea          `json:"bitacora"`
+	// Con `origenes`: el turno de escritor más alto que este nodo vio, y el
+	// turno con cuyo escritor coincide este estado (sucesion.go).
+	Mandato      int `json:"mandato,omitempty"`
+	Sincronizado int `json:"sincronizado,omitempty"`
 }
 
 func (o *Origen) rutaEstado() string { return filepath.Join(o.cfg.Contenido, archivoEstado) }
@@ -87,6 +92,7 @@ func (o *Origen) cargar() error {
 	}
 	o.seq = a.Seq
 	o.bitacora = a.Bitacora
+	o.mandato, o.sincronizado = a.Mandato, a.Sincronizado
 	return nil
 }
 
@@ -94,7 +100,7 @@ func (o *Origen) cargar() error {
 // Entra: nada. Sale: error si no se pudo escribir o renombrar.
 // Si el otro nodo no contesta: no aplica.
 func (o *Origen) persistir() error {
-	a := archivoJSON{Seq: o.seq, Bitacora: o.bitacora}
+	a := archivoJSON{Seq: o.seq, Bitacora: o.bitacora, Mandato: o.mandato, Sincronizado: o.sincronizado}
 	for nombre, e := range o.est {
 		a.Recursos = append(a.Recursos, estadoGuardado{Recurso: nombre, Version: e.version, Hash: hashATexto(e.hash, e.existe), Existe: e.existe})
 	}
@@ -121,6 +127,9 @@ func (o *Origen) apuntar(recurso string) (Linea, error) {
 	e := o.est[recurso]
 	o.seq++
 	l := Linea{Seq: o.seq, Recurso: recurso, Version: e.version, Hash: hashATexto(e.hash, e.existe), Borrado: !e.existe}
+	if len(o.grupo) > 0 {
+		l.Mandato = o.mandato
+	}
 	o.bitacora = append(o.bitacora, l)
 	return l, o.persistir()
 }
@@ -153,7 +162,9 @@ func (o *Origen) escanear() {
 	for _, n := range lista {
 		o.leer(n)
 	}
-	o.actualizarIndice()
+	if l, _, cambio := o.actualizarIndice(); cambio {
+		o.pendientes = append(o.pendientes, l)
+	}
 }
 
 // lineasDesde devuelve las líneas con seq mayor que desde. Quien llama

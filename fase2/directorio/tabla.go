@@ -23,7 +23,9 @@ import (
 //
 // Entra: no aplica; lo arma quien late.
 // Sale: nombre, rol (config.RolBorde…), dirección del lector (vacía si no
-// atiende lectores), canal y encarnación.
+// atiende lectores), canal y encarnación. Un origen del grupo `origenes`
+// anuncia además su mandato: el número del turno de escritor que conoce.
+// El directorio lo guarda y lo devuelve; no lo compara ni elige a nadie.
 // Si el otro nodo no contesta: no aplica; este tipo no llama a nadie.
 type Nodo struct {
 	Nombre      string `json:"nombre"`
@@ -31,6 +33,7 @@ type Nodo struct {
 	Direccion   string `json:"direccion"`
 	Canal       string `json:"canal"`
 	Encarnacion int64  `json:"encarnacion"`
+	Mandato     int    `json:"mandato,omitempty"`
 }
 
 // Foto es lo que un directorio sabe en un instante. Completa es false

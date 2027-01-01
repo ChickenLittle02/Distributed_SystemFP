@@ -1,3 +1,7 @@
+// Pruebas de la configuración con directorios y con el DNS (26 dic): el
+// JSON de ejemplo carga, el latido y la concesión salen de él, y los
+// valores del DNS (nombre de la CDN, puerto del lector y bits de red)
+// tienen su valor por defecto y su validación. No abren sockets.
 package config
 
 import (

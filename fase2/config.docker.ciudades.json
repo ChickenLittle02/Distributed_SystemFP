@@ -13,7 +13,8 @@
   },
   "bordes": [
     {"nombre": "borde-1", "direccion": "172.28.1.21:80", "canal": "172.28.1.21:8101"},
-    {"nombre": "borde-2", "direccion": "172.28.2.22:80", "canal": "172.28.2.22:8102"}
+    {"nombre": "borde-2", "direccion": "172.28.2.22:80", "canal": "172.28.2.22:8102"},
+    {"nombre": "borde-3", "direccion": "172.28.3.23:80", "canal": "172.28.3.23:8103"}
   ],
   "clientes": 2,
   "ttl_segundos": 30,

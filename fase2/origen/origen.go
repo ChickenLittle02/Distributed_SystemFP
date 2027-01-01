@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
@@ -70,16 +71,32 @@ type estado struct {
 // Si el otro nodo no contesta: el aviso y la réplica anotan el fallo y
 // no reintentan.
 type Origen struct {
-	cfg      *config.Config
-	rol      string // primario o respaldo
-	nombre   string // nodo del historial
-	mu       sync.Mutex
-	est      map[string]*estado
-	seq      int         // última línea de la bitácora; en el respaldo, aplicado_hasta
-	bitacora []Linea     // cada cambio, en orden de seq
-	alDia    sync.Mutex  // una puesta al día a la vez
-	miembros Miembros    // nil: direcciones de la configuración
-	otraVez  atomic.Bool // llegó otro hueco mientras corría
+	cfg        *config.Config
+	primario   atomic.Bool // true: este proceso es el escritor. Con `origenes` cambia con el proceso vivo
+	nombre     string      // nodo del historial
+	mu         sync.Mutex
+	est        map[string]*estado
+	seq        int         // última línea de la bitácora; en el respaldo, aplicado_hasta
+	bitacora   []Linea     // cada cambio, en orden de seq
+	alDia      sync.Mutex  // una puesta al día a la vez
+	miembros   Miembros    // nil: direcciones de la configuración
+	otraVez    atomic.Bool // llegó otro hueco mientras corría
+	pendientes []Linea     // líneas de cambios de disco que todavía no se avisaron ni se replicaron
+
+	// Grupo `origenes` (sucesion.go). grupo vacío: un primario fijo y un
+	// respaldo que no publica. Lo que sigue lo cubre mu, salvo lo atómico.
+	grupo        []config.Origen
+	yo           int         // posición de este nodo en grupo
+	mandato      int         // el turno de escritor más alto que este nodo vio
+	sincronizado int         // mandato con cuyo escritor coincide este estado
+	jefe         string      // a qué primario sigue este nodo; vacío si no ve ninguno
+	sinJefe      time.Time   // desde cuándo no ve primario; cero si lo ve
+	sinTestigos  time.Time   // desde cuándo el primario no ve a nadie; cero si ve a alguien
+	suspendido   atomic.Bool // primario sin testigos: no publica
+	testigos     Testigos    // nil: sin directorios
+	ronda        sync.Mutex  // una ronda de sucesión a la vez
+	ahora        func() time.Time
+	avisado      map[string]bool // cosas que ya se anotaron una vez (primario inalcanzable, sin testigos)
 }
 
 // Nuevo crea el primario.
@@ -103,7 +120,8 @@ func Nuevo(cfg *config.Config) *Origen {
 // Si el otro nodo no contesta: no aplica; aquí no se llama a nadie. El
 // respaldo se pone al día después, con PonerseAlDia.
 func Abrir(cfg *config.Config, rol string) (*Origen, error) {
-	o := &Origen{cfg: cfg, rol: rol, nombre: Nombre, est: map[string]*estado{}}
+	o := &Origen{cfg: cfg, nombre: Nombre, est: map[string]*estado{}, ahora: time.Now, avisado: map[string]bool{}}
+	o.primario.Store(rol == RolPrimario)
 	if rol == RolRespaldo {
 		o.nombre = NombreRespaldo
 	}
@@ -150,6 +168,20 @@ func (o *Origen) destinosAviso() []config.Borde {
 // canalDe es la dirección del otro origen: la del directorio si lo hay, o
 // la de la configuración.
 func (o *Origen) canalDe(rol string) string {
+	if len(o.grupo) > 0 {
+		// Con `origenes` el único «otro» al que se le pide es el primario que
+		// este nodo sigue. La réplica recorre la lista ella misma.
+		if rol != RolPrimario {
+			return ""
+		}
+		o.mu.Lock()
+		jefe := o.jefe
+		o.mu.Unlock()
+		if jefe == o.nombre {
+			return ""
+		}
+		return o.canalDeNombre(jefe)
+	}
 	switch {
 	case o.miembros != nil:
 		return o.miembros.Canal(rol)
@@ -161,16 +193,36 @@ func (o *Origen) canalDe(rol string) string {
 
 // Rol devuelve primario o respaldo.
 //
-// Entra: nada. Sale: el rol de este proceso.
+// Entra: nada. Sale: el rol de este proceso ahora mismo. Con el grupo
+// `origenes` puede cambiar mientras el proceso vive (sucesion.go).
 // Si el otro nodo no contesta: no aplica.
-func (o *Origen) Rol() string { return o.rol }
+func (o *Origen) Rol() string {
+	if o.primario.Load() {
+		return RolPrimario
+	}
+	return RolRespaldo
+}
+
+// NombreNodo es el nombre de este nodo en el historial.
+//
+// Entra: nada. Sale: origen, respaldo, o el nombre de su fila en `origenes`.
+// Si el otro nodo no contesta: no aplica.
+func (o *Origen) NombreNodo() string { return o.nombre }
 
 // Handler devuelve el manejador HTTP del origen.
 //
 // Entra: nada. Sale: el Handler de GET, PUT y DELETE.
 // Si el otro nodo no contesta: el aviso y la réplica anotan timeout o
 // nodo_caido; la publicación igual responde.
-func (o *Origen) Handler() http.Handler { return http.HandlerFunc(o.servir) }
+func (o *Origen) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == RutaEstado {
+			o.darEstado(w, r)
+			return
+		}
+		o.servir(w, r)
+	})
+}
 
 func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
 	recurso := strings.TrimPrefix(r.URL.Path, "/")
@@ -186,12 +238,23 @@ func (o *Origen) servir(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		o.get(w, r, pedido, recurso)
 	case http.MethodPut, http.MethodDelete:
-		if o.rol == RolRespaldo {
+		if !o.primario.Load() {
 			// Un solo escritor: el respaldo no publica, conteste o no el primario.
+			// Con `origenes` dice además quién es el primario que él sigue.
 			registro.Registrar(o.nombre, pedido, "rechaza_publicacion", registro.D("recurso", recurso),
 				registro.D("metodo", r.Method), registro.D("causa", "respaldo_no_publica"))
 			w.Header().Set(protocolo.CabResultado, protocolo.Rechaza)
+			o.ponerCabecerasDeGrupo(w)
 			http.Error(w, "el respaldo no publica: publique en el primario", http.StatusForbidden)
+			return
+		}
+		if o.suspendido.Load() {
+			// Primario sin testigos: no ve ningún directorio ni a otro origen.
+			// Puede ser él el incomunicado, así que no publica.
+			registro.Registrar(o.nombre, pedido, "rechaza_publicacion", registro.D("recurso", recurso),
+				registro.D("metodo", r.Method), registro.D("causa", "sin_testigos"))
+			w.Header().Set(protocolo.CabResultado, protocolo.Rechaza)
+			http.Error(w, "primario sin testigos: no publica hasta ver un directorio u otro origen", http.StatusServiceUnavailable)
 			return
 		}
 		if recurso == protocolo.RecursoIndice {
@@ -220,7 +283,7 @@ func (o *Origen) ruta(recurso string) string { return filepath.Join(o.cfg.Conten
 // En el respaldo no sube nada: su disco solo cambia por la réplica.
 // Quien llama tiene el cerrojo.
 func (o *Origen) leer(recurso string) (int, []byte, bool) {
-	if o.rol == RolRespaldo {
+	if !o.primario.Load() {
 		return o.leerRespaldo(recurso)
 	}
 	datos, err := os.ReadFile(o.ruta(recurso))
@@ -253,10 +316,79 @@ func (o *Origen) leer(recurso string) (int, []byte, bool) {
 
 // apuntarCambioDeDisco agrega la línea de una versión que subió porque el
 // disco cambió. Si no se puede persistir, lo anota y sigue atendiendo.
+// La línea queda además en pendientes: quien llamó a leer la entrega con
+// EntregarPendientes al soltar el cerrojo, para que el cambio llegue al
+// respaldo y a los bordes igual que un PUT (1 ene, observación 4 de F2-S24).
 func (o *Origen) apuntarCambioDeDisco(recurso string) {
-	if l, err := o.apuntar(recurso); err != nil {
+	l, err := o.apuntar(recurso)
+	if err != nil {
 		registro.Registrar(o.nombre, "disco", "no_persiste", registro.D("recurso", recurso), registro.D("seq", l.Seq), registro.D("error", err.Error()))
 	}
+	o.pendientes = append(o.pendientes, l)
+}
+
+// EntregarPendientes avisa y replica los cambios que este origen encontró
+// en su disco y no vinieron por un PUT: un archivo copiado, cambiado o
+// borrado a mano. También actualiza indice.txt si el conjunto de nombres
+// cambió. Se llama sin el cerrojo, después de cada GET y al arrancar.
+//
+// Las líneas que escribe no llevan el pedido_id de quien encontró el
+// cambio, sino uno propio, «disco-<seq>»: en el log, un pedido de lectura
+// sigue teniendo solo sus líneas. El pedido que lo encontró va en visto_en=.
+//
+// Entra: el pedido que encontró el cambio. Sale: cuántas líneas entregó.
+// Si el otro nodo no contesta: igual que en un PUT: anota el fallo y la
+// línea se queda en la bitácora; el respaldo la pide con el próximo hueco.
+func (o *Origen) EntregarPendientes(vistoEn string) int {
+	if !o.primario.Load() {
+		return 0
+	}
+	o.mu.Lock()
+	if len(o.pendientes) == 0 {
+		o.mu.Unlock()
+		return 0
+	}
+	lineas := o.pendientes
+	o.pendientes = nil
+	lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
+	o.mu.Unlock()
+	if cambioIndice {
+		lineas = append(lineas, lineaIndice)
+	}
+	// De cada nombre se entrega solo su última línea: las anteriores ya
+	// están superadas y el respaldo las recibe por la bitácora si le faltan.
+	ultima := map[string]int{}
+	for i, l := range lineas {
+		ultima[l.Recurso] = i
+	}
+	pedido := "disco-" + strconv.Itoa(lineas[0].Seq)
+	entregadas := 0
+	for i, l := range lineas {
+		if ultima[l.Recurso] != i {
+			continue
+		}
+		var cuerpo []byte
+		switch {
+		case l.Borrado:
+		case cambioIndice && i == len(lineas)-1:
+			cuerpo = cuerpoIndice
+		default:
+			// El cuerpo se lee ahora: si cambió otra vez, el hash no coincide y
+			// no se manda; el próximo GET de ese nombre apunta la versión nueva.
+			datos, err := os.ReadFile(o.ruta(l.Recurso))
+			if err != nil || hashATexto(hashDe(datos), true) != l.Hash {
+				registro.Registrar(o.nombre, pedido, "cambio_de_disco", registro.D("recurso", l.Recurso), registro.D("seq", l.Seq),
+					registro.D("version", l.Version), registro.D("visto_en", vistoEn), registro.D("resultado", "cambio_otra_vez"))
+				continue
+			}
+			cuerpo = datos
+		}
+		registro.Registrar(o.nombre, pedido, "cambio_de_disco", registro.D("recurso", l.Recurso), registro.D("seq", l.Seq),
+			registro.D("version", l.Version), registro.D("borrado", l.Borrado), registro.D("visto_en", vistoEn))
+		o.entregar(pedido, l, cuerpo)
+		entregadas++
+	}
+	return entregadas
 }
 
 // leerRespaldo sirve lo que la réplica dejó: la versión de la tabla y los
@@ -289,7 +421,18 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	version, datos, existe := o.leer(recurso)
 	e := o.est[recurso]
 	borrado := e != nil && !e.existe
+	hash := ""
+	if e != nil {
+		hash = hashATexto(e.hash, e.existe)
+	}
+	hayPendientes := len(o.pendientes) > 0
 	o.mu.Unlock()
+	if hayPendientes {
+		// Este GET encontró un cambio hecho a mano en el disco: se entrega
+		// aparte, para no hacer esperar a quien pidió.
+		go o.EntregarPendientes(pedido)
+	}
+	o.ponerCabecerasDeGrupo(w)
 
 	if !existe {
 		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("resultado", protocolo.FileDoesntExist))
@@ -302,7 +445,11 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	}
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	local := r.Header.Get(protocolo.CabVersionLocal)
-	if local == strconv.Itoa(version) {
+	// El número de versión puede repetirse con otro contenido si cambió el
+	// escritor y al anterior le quedó una línea sin entregar. Si quien
+	// revalida manda también el hash de su copia, tienen que coincidir los dos.
+	hashLocal := r.Header.Get(protocolo.CabHashLocal)
+	if local == strconv.Itoa(version) && (hashLocal == "" || hashLocal == hash) {
 		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("version", version), registro.D("misma", "si"))
 		w.Header().Set(protocolo.CabMisma, "si")
 		w.WriteHeader(http.StatusNotModified)
@@ -373,6 +520,9 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
+	if o.relevado(w, pedido, recurso, replica) {
+		return
+	}
 	if err != nil {
 		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
 		return
@@ -427,11 +577,46 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
+	if o.relevado(w, pedido, recurso, replica) {
+		return
+	}
 	if err != nil {
 		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// relevado contesta 409 a quien publicó si otro origen rechazó la línea por
+// mandato viejo: este nodo ya no es el escritor y lo que acaba de apuntar se
+// va a descartar cuando se iguale con el nuevo. Quien publica tiene que
+// repetirlo en el primario. Devuelve true si contestó.
+func (o *Origen) relevado(w http.ResponseWriter, pedido, recurso, replica string) bool {
+	if !strings.Contains(replica, "mandato_viejo") {
+		return false
+	}
+	registro.Registrar(o.nombre, pedido, "publicacion_relevada", registro.D("recurso", recurso), registro.D("respaldo", replica))
+	w.Header().Set(protocolo.CabResultado, ResultadoRelevado)
+	http.Error(w, "este origen ya no es el primario: publique otra vez en el primario", http.StatusConflict)
+	return true
+}
+
+// ResultadoRelevado es el X-Resultado de un PUT o DELETE que llegó a un
+// primario ya relevado: la publicación no vale.
+//
+// Entra: no aplica. Sale: "relevado".
+// Si el otro nodo no contesta: no aplica.
+const ResultadoRelevado = "relevado"
+
+// entregar manda una línea que no vino de un PUT. Un archivo en su versión
+// 1 es nuevo: ningún borde puede tener una copia, así que solo se replica.
+// Cualquier otra línea se avisa y se replica, como en un PUT.
+func (o *Origen) entregar(pedido string, l Linea, cuerpo []byte) {
+	if l.Version == 1 && !l.Borrado {
+		o.replicar(pedido, l, cuerpo)
+		return
+	}
+	o.avisarYReplicar(pedido, l, cuerpo)
 }
 
 // CabRespaldo dice, en la respuesta de PUT y DELETE, qué pasó con la línea
@@ -468,10 +653,38 @@ func (o *Origen) avisarYReplicar(pedido string, l Linea, cuerpo []byte) ([]strin
 // entra en bordes=; si contesta 202 (recibió y no aplicó) entra en perdido=.
 // No reintenta: un nodo que no se enteró lo averigua al revalidar.
 func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []string {
+	destinos := o.destinosAviso()
+	aplicados, perdidos, mudos := o.avisarA(pedido, recurso, version, borrado, destinos)
+	if o.cfg.Jerarquia && o.cfg.SaltoAlOrigen && (len(mudos) > 0 || len(destinos) == 0) {
+		// La intermedia no recibió el aviso: el origen avisa él mismo a los
+		// bordes, para que su caída no deje a los tres sin enterarse.
+		directos := o.bordesDirectos()
+		registro.Registrar(o.nombre, pedido, "aviso_directo", registro.D("recurso", recurso), registro.D("version", version),
+			registro.D("causa", "intermedia_no_responde"), registro.D("bordes", len(directos)))
+		a2, p2, m2 := o.avisarA(pedido, recurso, version, borrado, directos)
+		aplicados, perdidos, mudos = append(aplicados, a2...), append(perdidos, p2...), append(mudos, m2...)
+	}
+	registro.Registrar(o.nombre, pedido, "invalidar", registro.D("recurso", recurso), registro.D("version", version),
+		registro.D("bordes", lista(aplicados)), registro.D("perdido", lista(perdidos)), registro.D("sin_respuesta", lista(mudos)))
+	return aplicados
+}
+
+// bordesDirectos son los bordes a los que el origen avisa él mismo cuando
+// la intermedia no recibió el aviso (salto_al_origen).
+func (o *Origen) bordesDirectos() []config.Borde {
+	if o.miembros != nil {
+		return o.miembros.Bordes()
+	}
+	return o.cfg.Bordes
+}
+
+// avisarA manda el aviso a una lista de nodos, cada uno en su goroutine y
+// con el plazo. Devuelve quién lo aplicó, quién lo recibió sin aplicarlo y
+// quién no contestó.
+func (o *Origen) avisarA(pedido, recurso string, version int, borrado bool, destinos []config.Borde) (aplicados, perdidos, mudos []string) {
 	type res struct {
 		nombre, clase string // clase: aplicado | perdido | sin_respuesta
 	}
-	destinos := o.destinosAviso()
 	salida := make([]res, len(destinos))
 	var wg sync.WaitGroup
 	for i, b := range destinos {
@@ -504,7 +717,6 @@ func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []
 	}
 	wg.Wait()
 
-	var aplicados, perdidos, mudos []string
 	for _, s := range salida {
 		switch s.clase {
 		case "aplicado":
@@ -515,9 +727,7 @@ func (o *Origen) invalidar(pedido, recurso string, version int, borrado bool) []
 			mudos = append(mudos, s.nombre)
 		}
 	}
-	registro.Registrar(o.nombre, pedido, "invalidar", registro.D("recurso", recurso), registro.D("version", version),
-		registro.D("bordes", lista(aplicados)), registro.D("perdido", lista(perdidos)), registro.D("sin_respuesta", lista(mudos)))
-	return aplicados
+	return aplicados, perdidos, mudos
 }
 
 func lista(xs []string) string {

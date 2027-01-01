@@ -1,3 +1,7 @@
+// Prueba del cliente con la lista viva (26 dic): si se le da una función
+// que devuelve los bordes vivos, pide a esos y no a los de la
+// configuración, y deja de pedir a uno que salió de la lista. Los bordes
+// son servidores de prueba.
 package cliente
 
 import (

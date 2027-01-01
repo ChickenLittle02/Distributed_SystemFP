@@ -10,6 +10,10 @@
 // entre los dos. `ventana_primario_segundos` vacía queda igual que el
 // plazo. `stale_limit_segundos` vacía queda en 60. `volumen` vacía
 // quiere decir que el nodo arranca sin copias.
+// `origenes` (1 ene, dos fallos) es el grupo de orígenes: con esa lista el
+// escritor se decide por sucesión y el nodo pegado al origen prueba uno
+// por uno. `salto_al_origen` deja que el borde pida al origen si la
+// intermedia calla. Sin esas dos claves todo sigue como antes.
 // No hace: no abre sockets y no deja escrito cuántos bordes hay.
 // Variables de entorno P20_TTL, P20_STALE_LIMIT (segundos) y P20_CAPACIDAD
 // acortan una corrida, como en la fase 1 (README). P20_ESCUCHA, si es una
@@ -66,6 +70,19 @@ type Borde struct {
 	Canal string `json:"canal"`
 }
 
+// Origen es un nodo del grupo de orígenes (`origenes`). El primero de la
+// lista es quien asume primero; los demás lo siguen en ese orden.
+//
+// Entra: no aplica; lo lee Cargar.
+// Sale: nombre, puerto net/http (vacío: no lo abre), canal y carpeta.
+// Si el otro nodo no contesta: no aplica; este tipo no llama a nadie.
+type Origen struct {
+	Nombre    string `json:"nombre"`
+	HTTP      string `json:"http"`
+	Canal     string `json:"canal"`
+	Contenido string `json:"contenido"`
+}
+
 // Intermedia es la caché de un paquete. No atiende clientes.
 // Canal: ahí entran el GET de los bordes y el aviso del origen.
 // Siguiente: a quién le pide ella; vacía usa origen_canal.
@@ -112,6 +129,17 @@ type Config struct {
 	// vacía usa contenido (en Docker cada contenedor monta la suya).
 	RespaldoHTTP      string `json:"respaldo_http"`
 	RespaldoContenido string `json:"respaldo_contenido"`
+
+	// Grupo de orígenes (dos fallos, 1 ene). Con esta lista el escritor no
+	// es fijo: asume el primero de la lista que esté vivo (fase2/origen,
+	// sucesion.go). origen_http y origen_canal, si vienen vacías, quedan en
+	// las del primero. Vacía: un primario y, si acaso, un respaldo que no
+	// publica, como hasta el 1 ene.
+	Origenes []Origen `json:"origenes"`
+	// SaltoAlOrigen: con jerarquia, si la intermedia calla el borde pide al
+	// origen, y el origen avisa a los bordes si la intermedia no recibió el
+	// aviso. En false, el borde no salta (decisión del 17 dic).
+	SaltoAlOrigen bool `json:"salto_al_origen"`
 
 	// Directorios: vacía, los nodos usan las direcciones de este archivo. Con
 	// al menos uno, a los demás nodos se los encuentra por su nombre o su rol
@@ -163,6 +191,14 @@ func Cargar(ruta string) (*Config, error) {
 	}
 	if c.Expulsion == "" {
 		c.Expulsion = "LRU"
+	}
+	if len(c.Origenes) > 0 {
+		if c.OrigenHTTP == "" {
+			c.OrigenHTTP = c.Origenes[0].HTTP
+		}
+		if c.OrigenCanal == "" {
+			c.OrigenCanal = c.Origenes[0].Canal
+		}
 	}
 	return &c, c.Validar()
 }
@@ -217,6 +253,15 @@ func (c *Config) Validar() error {
 			return fmt.Errorf("%s tiene que ser IP literal y puerto: %q", campo, dir)
 		}
 	}
+	for _, o := range c.Origenes {
+		if o.Nombre == "" || vistos[o.Nombre] || !ipLiteral(o.Canal) || (o.HTTP != "" && !ipLiteral(o.HTTP)) {
+			return fmt.Errorf("origen mal definido o repetido: %q (canal y http son IP literal y puerto)", o.Nombre)
+		}
+		vistos[o.Nombre] = true
+	}
+	if len(c.Origenes) > 0 && c.Respaldo != "" {
+		return errors.New("origenes y respaldo no van juntos: con origenes, los respaldos son los demás de la lista")
+	}
 	if c.RespaldoHTTP != "" && c.Respaldo == "" {
 		return errors.New("respaldo_http pide también respaldo, que es su canal")
 	}
@@ -254,6 +299,54 @@ func (c *Config) ParaRespaldo() (*Config, error) {
 	}
 	return &cp, nil
 }
+
+// VariosOrigenes dice si la configuración trae el grupo `origenes`.
+//
+// Entra: nada. Sale: true si el escritor se decide por sucesión.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) VariosOrigenes() bool { return len(c.Origenes) > 0 }
+
+// ParaOrigen copia la configuración para un nodo del grupo `origenes`.
+//
+// Entra: el nombre del nodo. Sale: una copia cuyo Contenido es la carpeta de
+// ese nodo (si la trae), su fila y su posición en la lista. Error si el
+// nombre no está, o si dos orígenes de la misma máquina quedarían
+// escribiendo en la misma carpeta.
+// Si el otro nodo no contesta: no aplica.
+func (c *Config) ParaOrigen(nombre string) (*Config, Origen, int, error) {
+	pos := -1
+	for i, o := range c.Origenes {
+		if o.Nombre == nombre {
+			pos = i
+		}
+	}
+	if pos < 0 {
+		return nil, Origen{}, 0, fmt.Errorf("no está %q en la lista de orígenes", nombre)
+	}
+	yo := c.Origenes[pos]
+	cp := *c
+	if yo.Contenido != "" {
+		cp.Contenido = yo.Contenido
+	}
+	for i, o := range c.Origenes {
+		carpeta := o.Contenido
+		if carpeta == "" {
+			carpeta = c.Contenido
+		}
+		if i != pos && mismoHost(o.Canal, yo.Canal) && filepath.Clean(carpeta) == filepath.Clean(cp.Contenido) {
+			return nil, Origen{}, 0, fmt.Errorf("%s y %s están en la misma máquina: cada uno necesita su carpeta en `contenido`", yo.Nombre, o.Nombre)
+		}
+	}
+	return &cp, yo, pos, nil
+}
+
+// VentanaSucesion es cuánto tiene que durar el silencio del primario para
+// que otro origen asuma: una concesión, lo mismo que tarda un directorio en
+// retirarlo.
+//
+// Entra: nada. Sale: tres latidos.
+// Si el otro nodo no contesta: pasada esta, el siguiente de la lista asume.
+func (c *Config) VentanaSucesion() time.Duration { return c.Concesion() }
 
 // ipLiteral dice si dir es IP y puerto, sin nombre que resolver.
 func ipLiteral(dir string) bool {
@@ -331,7 +424,11 @@ func (c *Config) margenPlazo() time.Duration { return c.Plazo() / 4 }
 // esperaPegado es lo que tarda en decidir el nodo pegado al origen si
 // nadie contesta: un intento al primario y, si hay respaldo, otro a él.
 // Con directorios el respaldo puede aparecer en cualquier momento: se cuenta.
+// Con el grupo `origenes` es un intento por cada origen de la lista.
 func (c *Config) esperaPegado() time.Duration {
+	if n := len(c.Origenes); n > 0 {
+		return time.Duration(n) * c.Plazo()
+	}
 	if c.Respaldo != "" || len(c.Directorios) > 0 {
 		return 2 * c.Plazo()
 	}
@@ -367,7 +464,12 @@ func (c *Config) DetrasDeIntermedia() bool {
 // Si el otro nodo no contesta: es el tiempo que se le da antes de timeout.
 func (c *Config) PlazoCliente() time.Duration {
 	if c.Jerarquia {
-		return c.ParaBorde().PlazoArriba() + c.margenPlazo()
+		espera := c.ParaBorde().PlazoArriba()
+		if c.SaltoAlOrigen {
+			// La intermedia calló y el borde gasta después sus propios intentos.
+			espera += c.esperaPegado()
+		}
+		return espera + c.margenPlazo()
 	}
 	return c.esperaPegado() + c.margenPlazo()
 }

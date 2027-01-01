@@ -43,11 +43,13 @@ import (
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/transporte"
 )
 
-// ErrUnaSolaIP: esta máquina no tiene dos IP donde abrir el mismo puerto.
+// ErrUnaSolaIP: esta máquina no tiene dos IP donde abrir el mismo puerto y
+// a las que ella misma pueda marcar.
 //
 // Entra: no aplica. Sale: el error que devuelve Correr en ese caso.
 // Si el otro nodo no contesta: no aplica.
-var ErrUnaSolaIP = errors.New("la demo necesita al menos dos IP locales: un borde por IP")
+var ErrUnaSolaIP = errors.New("la demo necesita al menos dos IP locales que se puedan marcar desde esta máquina, un borde por IP; " +
+	"con una VPN encendida puede quedar solo 127.0.0.1 (en macOS se agregan con: sudo ifconfig lo0 alias 127.0.0.2)")
 
 // Opciones de la corrida. Los ceros quedan en los valores de la demo.
 //
@@ -214,14 +216,23 @@ func (c *corrida) preparar() error {
 }
 
 // elegirIPs busca hasta tres IP locales y un puerto libre en todas.
+//
+// Una IP entra solo si desde esta máquina se puede escuchar en ella y
+// además marcarla. Antes bastaba con escuchar, y con una VPN encendida
+// entraba la IP del túnel: el borde arrancaba ahí, el DNS la daba y el
+// lector nunca llegaba (pasos 3 y 4 de la demo). Las candidatas son
+// 127.0.0.1, las IP de las interfaces de la máquina y, donde el sistema
+// las tiene (Linux), 127.0.0.2 y 127.0.0.3.
 func (c *corrida) elegirIPs() (int, error) {
-	candidatas := []string{"127.0.0.1"}
-	if ip, err := transporte.IPLocalHacia("192.0.2.1:9"); err == nil && !strings.HasPrefix(ip, "127.") {
-		candidatas = append(candidatas, ip)
-	}
+	candidatas := append([]string{"127.0.0.1"}, transporte.IPsLocales()...)
 	candidatas = append(candidatas, "127.0.0.2", "127.0.0.3")
+	vistas := map[string]bool{}
 	for _, ip := range candidatas {
-		if len(c.ips) < 3 && puertoLibre(ip) != 0 {
+		if vistas[ip] {
+			continue
+		}
+		vistas[ip] = true
+		if len(c.ips) < 3 && seAlcanza(ip) {
 			c.ips = append(c.ips, ip)
 		}
 	}
@@ -239,6 +250,22 @@ func (c *corrida) elegirIPs() (int, error) {
 		}
 	}
 	return 0, errors.New("no hay un puerto libre en todas las IP")
+}
+
+// seAlcanza abre un puerto en esa IP y lo marca desde esta máquina, con
+// medio segundo de plazo. Devuelve true si la conexión se abre.
+func seAlcanza(ip string) bool {
+	l, err := transporte.Escuchar(net.JoinHostPort(ip, "0"), time.Second)
+	if err != nil {
+		return false
+	}
+	defer l.Cerrar()
+	c, err := transporte.Marcar(l.Direccion(), 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Cerrar()
+	return true
 }
 
 func abre(dir string) bool {

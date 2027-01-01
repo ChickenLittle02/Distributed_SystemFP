@@ -24,7 +24,9 @@
 //
 // No hace: no elige entre primario y respaldo (eso es de quien pide), no
 // reintenta, no avisa a los bordes desde el respaldo (no publica) y no
-// promueve al respaldo a primario.
+// promueve al respaldo a primario. Con el grupo `origenes` (1 ene) eso
+// último cambia: la sucesión está en sucesion.go, y aquí la línea viaja a
+// todos los demás orígenes con el mandato de quien la escribe.
 package origen
 
 import (
@@ -34,6 +36,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/config"
 	"github.com/ChickenLittle02/Distributed_SystemFP/fase2/protocolo"
@@ -95,6 +98,8 @@ func (o *Origen) CanalHandler() http.Handler {
 			o.recibirLinea(w, r)
 		case r.URL.Path == RutaBitacora:
 			o.darBitacora(w, r)
+		case r.URL.Path == RutaEstado:
+			o.darEstado(w, r)
 		default:
 			o.servir(w, r)
 		}
@@ -108,34 +113,84 @@ func (o *Origen) CanalHandler() http.Handler {
 // sin_respuesta. La línea se queda en la bitácora; el respaldo la pide al
 // arrancar o cuando la siguiente llega con hueco. No se reintenta.
 func (o *Origen) replicar(pedido string, l Linea, cuerpo []byte) string {
-	respaldo := o.canalDe(RolRespaldo)
-	if o.rol != RolPrimario || respaldo == "" {
+	if !o.primario.Load() {
 		return "sin_respaldo"
 	}
+	if len(o.grupo) == 0 {
+		respaldo := o.canalDe(RolRespaldo)
+		if respaldo == "" {
+			return "sin_respaldo"
+		}
+		return o.replicarA(pedido, l, cuerpo, NombreRespaldo, respaldo, "")
+	}
+	// Con el grupo `origenes` la línea va a todos los demás orígenes a la
+	// vez, un intento a cada uno, con el mandato de quien escribe. El
+	// resultado es «nombre=resultado» por cada uno, separados por comas. Si
+	// alguno contesta mandato_viejo, este nodo ya no es el escritor: dispara
+	// una ronda y cede.
+	o.mu.Lock()
+	mandato := strconv.Itoa(o.mandato)
+	o.mu.Unlock()
+	salida := make([]string, len(o.grupo))
+	var wg sync.WaitGroup
+	for i, par := range o.grupo {
+		if i == o.yo {
+			continue
+		}
+		wg.Add(1)
+		go func(i int, nombre string) {
+			defer wg.Done()
+			salida[i] = nombre + "=" + o.replicarA(pedido, l, cuerpo, nombre, o.canalDeNombre(nombre), mandato)
+		}(i, par.Nombre)
+	}
+	wg.Wait()
+	var partes []string
+	depuesto := false
+	for _, s := range salida {
+		if s != "" {
+			partes = append(partes, s)
+			depuesto = depuesto || strings.HasSuffix(s, "=mandato_viejo")
+		}
+	}
+	if depuesto {
+		go o.RondaSucesion()
+	}
+	if len(partes) == 0 {
+		return "sin_respaldo"
+	}
+	return strings.Join(partes, ",")
+}
+
+// replicarA entrega la línea a un destino: un intento, con el plazo.
+func (o *Origen) replicarA(pedido string, l Linea, cuerpo []byte, destino, canal, mandato string) string {
 	cab := map[string]string{
 		protocolo.CabPedidoID: pedido,
 		protocolo.CabVersion:  strconv.Itoa(l.Version),
+		protocolo.CabMandato:  mandato,
 		cabSeq:                strconv.Itoa(l.Seq),
 		cabHash:               l.Hash,
 		cabBorrado:            strconv.FormatBool(l.Borrado),
 	}
-	r, err := protocolo.Pedir(respaldo, o.cfg.Plazo(), http.MethodPost, RutaReplica+l.Recurso, cab, cuerpo)
+	r, err := protocolo.Pedir(canal, o.cfg.Plazo(), http.MethodPost, RutaReplica+l.Recurso, cab, cuerpo)
 	resultado := "sin_respuesta"
 	var f *transporte.Fallo
 	switch {
 	case errors.As(err, &f):
-		registro.Registrar(o.nombre, pedido, string(f.Clase), registro.D("destino", NombreRespaldo))
+		registro.Registrar(o.nombre, pedido, string(f.Clase), registro.D("destino", destino))
 	case err != nil:
-		registro.Registrar(o.nombre, pedido, "nodo_caido", registro.D("destino", NombreRespaldo), registro.D("causa", "mensaje_ilegible"))
+		registro.Registrar(o.nombre, pedido, "nodo_caido", registro.D("destino", destino), registro.D("causa", "mensaje_ilegible"))
 	case r.Estado == http.StatusOK && r.Cabeceras.Get(cabReplica) != "":
 		resultado = r.Cabeceras.Get(cabReplica)
 	case r.Estado == http.StatusConflict:
 		resultado = "hueco"
+		if r.Cabeceras.Get(cabReplica) == "mandato_viejo" {
+			resultado = "mandato_viejo"
+		}
 	default:
-		registro.Registrar(o.nombre, pedido, "nodo_caido", registro.D("destino", NombreRespaldo), registro.D("causa", "estado_"+strconv.Itoa(r.Estado)))
+		registro.Registrar(o.nombre, pedido, "nodo_caido", registro.D("destino", destino), registro.D("causa", "estado_"+strconv.Itoa(r.Estado)))
 	}
 	registro.Registrar(o.nombre, pedido, "replica", registro.D("recurso", l.Recurso), registro.D("seq", l.Seq),
-		registro.D("version", l.Version), registro.D("destino", NombreRespaldo), registro.D("resultado", resultado))
+		registro.D("version", l.Version), registro.D("destino", destino), registro.D("resultado", resultado))
 	return resultado
 }
 
@@ -151,7 +206,7 @@ func (o *Origen) recibirLinea(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
 		return
 	}
-	if o.rol != RolRespaldo {
+	if len(o.grupo) == 0 && o.primario.Load() {
 		http.Error(w, "el primario no recibe réplica", http.StatusForbidden)
 		return
 	}
@@ -176,6 +231,40 @@ func (o *Origen) recibirLinea(w http.ResponseWriter, r *http.Request) {
 	}
 
 	o.mu.Lock()
+	if len(o.grupo) > 0 {
+		// La línea trae el mandato de quien la escribió. De un mandato menor
+		// que el que conozco no se aplica: ese escritor ya fue relevado. De
+		// uno que no es el que sigo, tampoco: primero me igualo con él. Eso
+		// se hace aquí mismo, con una ronda, antes de contestar: así la
+		// primera línea de un primario nuevo no se queda solo en él.
+		m, _ := strconv.Atoi(r.Header.Get(protocolo.CabMandato))
+		l.Mandato = m
+		for vuelta := 0; ; vuelta++ {
+			mio, sinc := o.mandato, o.sincronizado
+			if m < mio {
+				o.mu.Unlock()
+				registro.Registrar(o.nombre, pedido, "aplica_bitacora", registro.D("recurso", recurso), registro.D("seq", seq),
+					registro.D("mandato", m), registro.D("mandato_local", mio), registro.D("resultado", "mandato_viejo"))
+				w.Header().Set(cabReplica, "mandato_viejo")
+				w.Header().Set(protocolo.CabMandato, strconv.Itoa(mio))
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			if m == sinc && !o.primario.Load() {
+				break
+			}
+			o.mu.Unlock()
+			if vuelta > 0 {
+				registro.Registrar(o.nombre, pedido, "aplica_bitacora", registro.D("recurso", recurso), registro.D("seq", seq),
+					registro.D("mandato", m), registro.D("sincronizado", sinc), registro.D("resultado", "otro_mandato"))
+				w.Header().Set(cabReplica, "hueco")
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			o.RondaSucesion()
+			o.mu.Lock()
+		}
+	}
 	switch {
 	case seq <= o.seq:
 		o.mu.Unlock()
@@ -215,10 +304,18 @@ func (o *Origen) recibirLinea(w http.ResponseWriter, r *http.Request) {
 // tiene el cerrojo. Una línea con versión menor o igual que la local no
 // toca nada: ya se aplicó un estado igual o más nuevo (por la puesta al día).
 func (o *Origen) aplicar(l Linea, cuerpo []byte) error {
-	e := o.est[l.Recurso]
-	if e != nil && e.version >= l.Version {
+	if e := o.est[l.Recurso]; e != nil && e.version >= l.Version {
 		return nil
 	}
+	return o.imponer(l, cuerpo)
+}
+
+// imponer deja en disco y en la tabla lo que dice una línea, sin mirar la
+// versión local. Lo usa aplicar, y igualarCon cuando este nodo tiene que
+// quedar igual a otro aunque su número fuera mayor. Quien llama tiene el
+// cerrojo.
+func (o *Origen) imponer(l Linea, cuerpo []byte) error {
+	e := o.est[l.Recurso]
 	if e == nil {
 		e = &estado{}
 		o.est[l.Recurso] = e
@@ -275,7 +372,7 @@ func (o *Origen) darBitacora(w http.ResponseWriter, r *http.Request) {
 // archivo que nadie tocó no viaja. Solo corre una a la vez; si llega otro
 // hueco mientras corre, da otra pasada al terminar.
 func (o *Origen) PonerseAlDia(pedido string) {
-	if o.rol != RolRespaldo {
+	if o.primario.Load() {
 		return
 	}
 	o.otraVez.Store(true)
@@ -294,7 +391,13 @@ func (o *Origen) unaPasada(pedido string) {
 	desde := o.seq
 	o.mu.Unlock()
 	cab := map[string]string{protocolo.CabPedidoID: pedido, cabDesde: strconv.Itoa(desde)}
-	r, err := protocolo.Pedir(o.canalDe(RolPrimario), o.cfg.Plazo(), http.MethodGet, RutaBitacora, cab, nil)
+	primario := o.canalDe(RolPrimario)
+	if primario == "" {
+		// Con `origenes`: este nodo todavía no sigue a ningún primario.
+		registro.Registrar(o.nombre, pedido, "pide_bitacora", registro.D("desde", desde), registro.D("resultado", "sin_primario"))
+		return
+	}
+	r, err := protocolo.Pedir(primario, o.cfg.Plazo(), http.MethodGet, RutaBitacora, cab, nil)
 	if err != nil || r.Estado != http.StatusOK {
 		clase := "nodo_caido"
 		var f *transporte.Fallo
@@ -323,7 +426,7 @@ func (o *Origen) unaPasada(pedido string) {
 		l := ultima[nombre]
 		var cuerpo []byte
 		if !l.Borrado {
-			rg, err := protocolo.Pedir(o.canalDe(RolPrimario), o.cfg.Plazo(), http.MethodGet, "/"+nombre, map[string]string{protocolo.CabPedidoID: pedido}, nil)
+			rg, err := protocolo.Pedir(primario, o.cfg.Plazo(), http.MethodGet, "/"+nombre, map[string]string{protocolo.CabPedidoID: pedido}, nil)
 			if err != nil {
 				registro.Registrar(o.nombre, pedido, "pide_bitacora", registro.D("desde", desde), registro.D("recurso", nombre), registro.D("resultado", "sin_respuesta"))
 				return

@@ -51,11 +51,15 @@ ai_use_fase2:
     - del 31 dic: corrección de docs/fase2/diseno-nativo.md (secciones 1 a 4) y del diagrama con las observaciones de Rubén; re-revisión de sus arreglos del 30 y 31 dic; una línea de prueba portable a macOS
     - del 20 dic al 1 ene: revisión de las casillas de Samy (origen, protocolo, cliente, respaldo, directorio, DNS, diagrama, diseño nativo y tabla), con corridas en Docker, Chromium y --dns cuando la casilla lo pedía
     - del 30 dic al 1 ene: respuesta a las observaciones de Samy sobre el borde y el transporte, y llenado de config.docker.json con el respaldo
+    - del 1 ene, rama ending: diseño e implementación del soporte de dos fallos a la vez (lista origenes, sucesión del escritor con mandato y directorios como testigos, borde que prueba todos los orígenes, salto_al_origen y aviso directo, hash en la revalidación), de la entrega de los cambios hechos a mano en el disco del primario y del arreglo de la elección de IP de la demo; el asistente propuso el diseño, lo programó, escribió sus pruebas y su documentación; las entradas de docs/fase2/decisiones.md de ese día dicen «Implementa: asistente de IA» y quedan pendientes de revisión de los dos integrantes
+    - del 1 ene, rama ending: código de la exposición (lecturas /_estado y /_copias, la página fase2/panel con sus seis pantallas, la red local fase2/expo, la imagen y el guion de Docker, la receta docs/fase2/exposicion.md); el asistente propuso la decisión EXP-J01 y la implementó; no se corrió en Docker
   verification:
     - go test ./fase2/... -race, con n = 2, 3 y 4 solicitantes y m = 4 pedidos donde el mecanismo atiende a varios
     - corridas con procesos reales (origen, respaldo, bordes) leyendo logs/ por pedido_id, anotadas en docs/fase2/codigo.md
     - corridas en Docker de dos ciudades y de la receta plana, con Chromium y --dns, evidencia en logs/
     - revisión cruzada: cada entrada de docs/fase2/decisiones.md dice quién implementa y quién revisa
+    - del 1 ene: la página abierta en un navegador contra once procesos reales, y go test ./fase2/expo, que hace por la página lo que se hará en la exposición
+    - del 1 ene: go run ./fase2/cmd/dosfallos, diez procesos reales y los diez pares de tipos de nodo caídos a la vez, con la tabla en docs/fase2/codigo.md; 24 pruebas nuevas con n = 2, 3 y 4; la suite entera con -race
 ```
 
 Las reglas de la caché y del respaldo las decidieron los integrantes. Cada decisión de la fase 2 lleva en `docs/fase2/decisiones.md` sus alternativas y su porqué. El asistente escribió código y texto a partir de esas decisiones y no decide nada en tiempo de ejecución. Claude Code cubre la parte de Samy. Cursor cubre la parte de Rubén: transporte, borde, Docker, arranque, corridas conjuntas y las revisiones de las casillas de Samy.

@@ -45,6 +45,17 @@ const (
 	CabMisma        = "X-Misma"
 	CabResultado    = "X-Resultado"
 	CabBordes       = "X-Bordes-Avisados"
+	// CabHashLocal acompaña a X-Version-Local: el sha256 de la copia que se
+	// revalida. Si viene, el 304 exige misma versión y mismo hash (1 ene).
+	CabHashLocal = "X-Hash-Local"
+	// Cabeceras del grupo `origenes` (1 ene). CabRol: primario o respaldo,
+	// el rol de quien contesta. CabPrimario: el nombre del primario que ese
+	// nodo sigue. CabPrimarioHTTP: dónde publica quien publica. CabMandato:
+	// el turno de escritor que ese nodo conoce.
+	CabRol          = "X-Rol"
+	CabPrimario     = "X-Primario"
+	CabPrimarioHTTP = "X-Primario-Http"
+	CabMandato      = "X-Mandato"
 )
 
 // Resultados del contrato (docs/contrato.md).

@@ -1,3 +1,7 @@
+// Prueba del guion de la demostración con fallos (fase2/demo): la demo
+// entera con tiempos cortos, y cada uno de sus siete pasos tiene que decir
+// `cumple`. Lanza procesos de verdad. Se salta si la máquina tiene una
+// sola IP local que se pueda marcar, porque un registro A no lleva puerto.
 package demo
 
 import (

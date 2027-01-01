@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P20 · panel de la CDN</title>
+<style>
+  :root { --fondo:#f6f7f9; --tinta:#1c2330; --suave:#5b6675; --linea:#d9dee6; --panel:#fff; --azul:#1f5fbf;
+          --verde:#1a7f4b; --ambar:#a86400; --rojo:#b3261e; --gris:#6b7280; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--fondo); color:var(--tinta); }
+  header { background:var(--panel); border-bottom:1px solid var(--linea); padding:10px 18px; display:flex; gap:18px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  header span { color:var(--suave); font-size:12px; }
+  nav { display:flex; gap:4px; padding:10px 18px 0; flex-wrap:wrap; }
+  nav button { border:1px solid var(--linea); border-bottom:none; background:#eceff3; padding:7px 14px; border-radius:6px 6px 0 0; cursor:pointer; font:inherit; color:var(--suave); }
+  nav button.activa { background:var(--panel); color:var(--tinta); font-weight:600; }
+  main { margin:0 18px 30px; background:var(--panel); border:1px solid var(--linea); padding:16px; border-radius:0 6px 6px 6px; min-height:300px; }
+  section { display:none; } section.activa { display:block; }
+  h2 { font-size:15px; margin:18px 0 6px; } h2:first-child { margin-top:0; }
+  p.nota { color:var(--suave); margin:4px 0 12px; max-width:90ch; }
+  table { border-collapse:collapse; width:100%; margin:6px 0 14px; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--linea); vertical-align:top; }
+  th { font-size:12px; color:var(--suave); font-weight:600; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  code, .mono, pre { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12.5px; }
+  pre { background:#f1f3f6; border:1px solid var(--linea); padding:10px; overflow:auto; border-radius:4px; white-space:pre-wrap; word-break:break-all; }
+  .tarjetas { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:12px; }
+  .tarjeta { border:1px solid var(--linea); border-radius:6px; padding:10px 12px; }
+  .tarjeta h3 { margin:0 0 4px; font-size:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .chip { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:600; border:1px solid currentColor; }
+  .verde { color:var(--verde); } .ambar { color:var(--ambar); } .rojo { color:var(--rojo); } .gris { color:var(--gris); } .azul { color:var(--azul); }
+  input, textarea, select { font:inherit; padding:5px 7px; border:1px solid var(--linea); border-radius:4px; }
+  textarea { width:100%; min-height:90px; font-family:ui-monospace, Menlo, monospace; font-size:12.5px; }
+  button.accion { font:inherit; padding:6px 12px; border:1px solid var(--azul); background:var(--azul); color:#fff; border-radius:4px; cursor:pointer; }
+  button.accion.sec { background:#fff; color:var(--azul); }
+  button.accion.peligro { border-color:var(--rojo); background:#fff; color:var(--rojo); }
+  .fila { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  a.pedido { cursor:pointer; color:var(--azul); text-decoration:underline; }
+  .barra { height:8px; background:#e6e9ee; border-radius:4px; overflow:hidden; min-width:120px; }
+  .barra i { display:block; height:100%; background:var(--azul); }
+  label { color:var(--suave); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>P20 · red de distribución de contenido</h1>
+  <span id="resumen">cargando…</span>
+  <span><label><input type="checkbox" id="auto" checked> refrescar cada 2 s</label></span>
+</header>
+<nav id="pestanas"></nav>
+<main>
+  <section id="s-origenes">
+    <h2>Orígenes</h2>
+    <p class="nota">Lo que dice cada origen de sí mismo (<code>GET /_estado</code>). Es una lectura: no cuenta como pedido, no deja línea en el historial y no invalida nada. Uno solo escribe; los demás reciben cada línea.</p>
+    <div id="origenes" class="tarjetas"></div>
+    <h2>Agregar, modificar o eliminar un archivo</h2>
+    <p class="nota">La página manda al origen que escribe el mismo <code>PUT</code> o <code>DELETE</code> que se le mandaría con <code>curl</code>. El aviso a los bordes lo manda el origen.</p>
+    <div class="fila"><input id="pub-nombre" placeholder="nombre.txt" size="24">
+      <button class="accion" onclick="publicar('PUT')">Publicar (PUT)</button>
+      <button class="accion peligro" onclick="publicar('DELETE')">Eliminar (DELETE)</button>
+      <label>o un archivo: <input type="file" id="pub-archivo"></label></div>
+    <textarea id="pub-cuerpo" placeholder="contenido del archivo"></textarea>
+    <pre id="pub-salida" style="display:none"></pre>
+  </section>
+
+  <section id="s-caches">
+    <h2>Cachés: bordes e intermedia</h2>
+    <p class="nota">Lo que cada nodo tiene guardado (<code>GET /_copias</code>). No es un pedido: no baja nada, no mueve el orden LRU y no deja línea en el historial. El orden de la tabla es el LRU: la primera fila es la que saldría primero.</p>
+    <div id="caches" class="tarjetas"></div>
+  </section>
+
+  <section id="s-directorios">
+    <h2>Directorios</h2>
+    <p class="nota">Los nodos vivos que ve cada directorio (<code>GET /_nodos</code>). Un nodo sale de la lista cuando pasa una concesión sin latir. El directorio no elige al primario: guarda lo que cada nodo dice de sí mismo.</p>
+    <div id="directorios"></div>
+  </section>
+
+  <section id="s-lector">
+    <h2>Lector</h2>
+    <p class="nota" id="lector-nota"></p>
+    <div class="fila"><select id="lee-lista"></select><input id="lee-nombre" placeholder="nombre.txt" size="24">
+      <button class="accion" onclick="leer()">Pedir</button>
+      <button class="accion sec" onclick="leer('indice.txt')">Listar (indice.txt)</button>
+      <a id="lee-enlace" target="_blank" rel="noopener"></a></div>
+    <table id="lee-tabla" style="display:none"><thead><tr><th>hora</th><th>archivo</th><th>resultado</th><th class="num">versión</th><th>lo entregó</th><th class="num">bytes</th><th>pedido</th></tr></thead><tbody></tbody></table>
+    <pre id="lee-muestra" style="display:none"></pre>
+  </section>
+
+  <section id="s-logs">
+    <h2>Historial</h2>
+    <p class="nota">Las líneas de <code>logs/&lt;nodo&gt;.log</code>. Con un <code>pedido_id</code> se ve el pedido de punta a punta: lector, borde, intermedia y origen. La página solo lee estos archivos.</p>
+    <div class="fila"><select id="log-nodo"><option value="">todos los nodos</option></select>
+      <input id="log-pedido" placeholder="pedido_id" size="26">
+      <button class="accion" onclick="logs()">Ver</button>
+      <button class="accion sec" onclick="el('log-pedido').value='';logs()">Quitar filtro</button>
+      <span id="log-cuenta" class="gris"></span></div>
+    <table><thead><tr><th>hora</th><th>nodo</th><th>pedido</th><th>operación</th><th>datos</th></tr></thead><tbody id="log-filas"></tbody></table>
+  </section>
+
+  <section id="s-nodos">
+    <h2>Dar de alta un borde que no estaba en la lista</h2>
+    <p class="nota">Un borde nuevo no se escribe en ningún JSON: arranca con su nombre y sus direcciones, late en los directorios y entra en la lista viva. Desde ahí el DNS lo da, el origen o la intermedia le avisa, y un lector puede pedirle. La página no arranca procesos: da el comando.</p>
+    <div class="fila"><label>nombre <input id="alta-nombre" value="borde-4" size="10"></label>
+      <label>IP <input id="alta-ip" value="172.28.4.24" size="14"></label>
+      <label>puerto del lector <input id="alta-puerto" value="80" size="5"></label>
+      <label>puerto del canal <input id="alta-canal" value="8109" size="5"></label></div>
+    <pre id="alta-comando"></pre>
+    <div id="alta-estado"></div>
+    <h2>Intermedia</h2>
+    <div id="intermedia"></div>
+  </section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const chip = (t, c) => `<span class="chip ${c}">${esc(t)}</span>`;
+const pestanas = [['origenes','Orígenes'],['caches','Cachés'],['directorios','Directorios'],['lector','Lector'],['logs','Historial'],['nodos','Nodos']];
+let activa = 'origenes', red = null;
+const api = async (ruta, op) => { const r = await fetch(ruta, op); if (!r.ok && r.status !== 200) throw new Error(await r.text()); return r.json(); };
+
+function pintarPestanas() {
+  el('pestanas').innerHTML = pestanas.map(([id, t]) => `<button class="${id===activa?'activa':''}" onclick="ir('${id}')">${t}</button>`).join('');
+  pestanas.forEach(([id]) => el('s-'+id).classList.toggle('activa', id===activa));
+}
+function ir(id) { activa = id; pintarPestanas(); refrescar(); }
+
+const colorEstado = {fresca:'verde', obsoleta:'ambar', invalidada:'rojo', ausente:'gris'};
+const colorRes = {hit:'verde', miss:'azul', sirve_obsoleta:'ambar', rechaza:'rojo', file_doesnt_exist:'gris'};
+
+async function origenes() {
+  const filas = await api('/api/origenes');
+  el('origenes').innerHTML = filas.map(f => {
+    if (!f.contesta) return `<div class="tarjeta"><h3>${esc(f.nombre)} ${chip('no contesta','rojo')}</h3><div class="mono gris">${esc(f.canal)} · ${esc(f.error)}</div></div>`;
+    const e = f.estado, rec = e.recursos || [];
+    return `<div class="tarjeta"><h3>${esc(f.nombre)} ${chip(e.rol, e.rol==='primario'?'verde':'azul')} ${e.suspendido?chip('sin testigos: no publica','rojo'):''}</h3>
+      <div class="mono gris">http ${esc(f.http)} · canal ${esc(f.canal)}</div>
+      <div>mandato ${e.mandato} · líneas ${e.seq}${e.primario?` · sigue a <b>${esc(e.primario)}</b>`:''}</div>
+      <table><thead><tr><th>archivo</th><th class="num">versión</th><th>hash</th><th></th></tr></thead><tbody>${
+        rec.map(r => `<tr><td>${esc(r.recurso)}</td><td class="num">${r.version}</td><td class="mono">${esc((r.hash||'').slice(0,12))}</td><td>${r.existe?'':chip('borrado','gris')}</td></tr>`).join('') || '<tr><td colspan="4" class="gris">sin archivos</td></tr>'
+      }</tbody></table></div>`;
+  }).join('');
+  const vivos = new Set(); filas.forEach(f => f.contesta && (f.estado.recursos||[]).forEach(r => r.existe && vivos.add(r.recurso)));
+  const sel = el('lee-lista'), antes = sel.value;
+  sel.innerHTML = '<option value="">(elegir archivo)</option>' + [...vivos].sort().map(n => `<option>${esc(n)}</option>`).join('');
+  sel.value = antes;
+}
+
+async function publicar(metodo) {
+  const nombre = el('pub-nombre').value.trim(); if (!nombre) { alert('Falta el nombre del archivo'); return; }
+  let cuerpo = el('pub-cuerpo').value; const arch = el('pub-archivo').files[0];
+  if (metodo === 'PUT' && arch) cuerpo = await arch.arrayBuffer();
+  if (metodo === 'DELETE' && !confirm('¿Eliminar ' + nombre + ' del origen?')) return;
+  const r = await api('/api/archivo?recurso=' + encodeURIComponent(nombre), {method: metodo, body: metodo==='PUT' ? cuerpo : undefined});
+  const s = el('pub-salida'); s.style.display = 'block';
+  s.innerHTML = `${esc(r.metodo)} ${esc(r.recurso)} → ${esc(r.origen||'')} contestó <b>${r.estado||'sin respuesta'}</b>` +
+    (r.version?`\nversión: ${esc(r.version)}`:'') + (r.bordes_avisados!==undefined && r.bordes_avisados!==''?`\nbordes avisados: ${esc(r.bordes_avisados)}`:'') +
+    (r.respaldo?`\nréplica: ${esc(r.respaldo)}`:'') + (r.resultado?`\nresultado: ${esc(r.resultado)}`:'') + (r.cuerpo?`\n${esc(r.cuerpo)}`:'') + (r.error?`\nerror: ${esc(r.error)}`:'') +
+    `\npedido: <a class="pedido" onclick="verPedido('${esc(r.pedido_id)}')">${esc(r.pedido_id)}</a>`;
+  el('pub-archivo').value = ''; origenes();
+}
+
+async function caches() {
+  const filas = await api('/api/caches');
+  el('caches').innerHTML = filas.map(f => {
+    const marcas = chip(f.rol, f.rol==='intermedia'?'azul':'gris') + (f.en_directorio?chip('late','verde'):chip('no late','ambar')) + (f.en_lista?'':chip('alta nueva','azul'));
+    if (!f.contesta) return `<div class="tarjeta"><h3>${esc(f.nombre)} ${marcas} ${chip('no contesta','rojo')}</h3><div class="mono gris">${esc(f.canal)} · ${esc(f.error)}</div></div>`;
+    const v = f.vista, pct = v.capacidad ? Math.min(100, 100*v.ocupados/v.capacidad) : 0;
+    return `<div class="tarjeta"><h3>${esc(f.nombre)} ${marcas} ${v.pierde_avisos?chip('pierde avisos','rojo'):''}</h3>
+      <div class="mono gris">${f.direccion?'lector '+esc(f.direccion)+' · ':''}canal ${esc(f.canal)}</div>
+      <div class="fila"><span>${v.ocupados} de ${v.capacidad} bytes · ${esc(v.politica)}</span><span class="barra" style="flex:1"><i style="width:${pct}%"></i></span></div>
+      ${v.intermedia_apartada?`<div>${chip('intermedia apartada: pide directo al origen','ambar')}</div>`:''}
+      ${(v.origenes_apartados||[]).length?`<div>${chip('orígenes apartados: '+v.origenes_apartados.join(', '),'ambar')}</div>`:''}
+      <table><thead><tr><th class="num">LRU</th><th>archivo</th><th class="num">versión</th><th class="num">bytes</th><th>estado</th><th class="num">vence en</th></tr></thead><tbody>${
+        v.copias.map(c => `<tr><td class="num">${c.puesto_lru}</td><td>${esc(c.recurso)}</td><td class="num">${c.version||''}</td><td class="num">${c.bytes}</td><td>${chip(c.estado, colorEstado[c.estado]||'gris')}</td><td class="num">${c.vence_en_segundos.toFixed(1)} s</td></tr>`).join('') || '<tr><td colspan="6" class="gris">sin copias</td></tr>'
+      }</tbody></table></div>`;
+  }).join('');
+  return filas;
+}
+
+async function directorios() {
+  const filas = await api('/api/directorios');
+  if (!filas.length) { el('directorios').innerHTML = '<p class="gris">Esta configuración no tiene directorios: la lista de nodos es la del JSON.</p>'; return filas; }
+  const nombres = new Map();
+  filas.forEach(d => d.contesta && d.foto.nodos.forEach(n => nombres.set(n.nombre, n)));
+  const orden = [...nombres.values()].sort((a,b) => (a.rol+a.nombre).localeCompare(b.rol+b.nombre));
+  el('directorios').innerHTML = `<table><thead><tr><th>nodo</th><th>rol</th><th>dirección del lector</th><th>canal</th><th class="num">mandato</th>${
+    filas.map(d => `<th>${esc(d.nombre)} ${d.contesta ? (d.foto.completa?'':chip('foto incompleta','ambar')) : chip('no contesta','rojo')}</th>`).join('')}</tr></thead><tbody>${
+    orden.map(n => `<tr><td>${esc(n.nombre)}</td><td>${chip(n.rol, n.rol==='primario'?'verde':n.rol==='respaldo'?'azul':'gris')}</td><td class="mono">${esc(n.direccion)}</td><td class="mono">${esc(n.canal)}</td><td class="num">${n.mandato||''}</td>${
+      filas.map(d => { if (!d.contesta) return '<td class="gris">·</td>'; const x = d.foto.nodos.find(y => y.nombre===n.nombre); return x ? `<td>${chip(x.rol==='primario'?'vivo · primario':'vivo','verde')}</td>` : `<td>${chip('no lo ve','ambar')}</td>`; }).join('')}</tr>`).join('')
+    }</tbody></table><p class="nota">Concesión: ${red.concesion_segundos} s (tres latidos de ${red.latido_segundos} s). ${filas.map(d => d.dns?`${esc(d.nombre)} contesta DNS en ${esc(d.dns)}`:'').filter(Boolean).join(' · ')}</p>`;
+  return filas;
+}
+
+let lecturas = [];
+async function leer(nombre) {
+  nombre = nombre || el('lee-nombre').value.trim() || el('lee-lista').value; if (!nombre) { alert('Falta el nombre del archivo'); return; }
+  const r = await api('/api/leer?recurso=' + encodeURIComponent(nombre));
+  lecturas.unshift({hora: new Date().toLocaleTimeString(), ...r}); lecturas = lecturas.slice(0, 12);
+  el('lee-tabla').style.display = 'table';
+  el('lee-tabla').querySelector('tbody').innerHTML = lecturas.map(l => `<tr><td>${l.hora}</td><td>${esc(l.recurso)}</td><td>${chip(l.resultado, colorRes[l.resultado]||'gris')}</td><td class="num">${esc(l.version||'')}</td><td class="mono">${esc(l.fuente||'')}</td><td class="num">${l.bytes}</td><td><a class="pedido" onclick="verPedido('${esc(l.pedido_id)}')">${esc(l.pedido_id)}</a></td></tr>`).join('');
+  const m = el('lee-muestra'); m.style.display = 'block';
+  m.textContent = r.bytes === 0 ? '(sin contenido)' : r.es_texto ? r.muestra + (r.cortado ? '\n… (se enseñan los primeros 4096 bytes de ' + r.bytes + ')' : '') : '(archivo binario de ' + r.bytes + ' bytes: llegó entero al lector)';
+  const a = el('lee-enlace'); a.href = r.url; a.textContent = 'abrir ' + r.url + ' en el navegador';
+}
+
+function verPedido(id) { el('log-pedido').value = id; el('log-nodo').value = ''; ir('logs'); }
+async function logs() {
+  const r = await api('/api/logs?nodo=' + encodeURIComponent(el('log-nodo').value) + '&pedido=' + encodeURIComponent(el('log-pedido').value.trim()));
+  const sel = el('log-nodo'), antes = sel.value;
+  sel.innerHTML = '<option value="">todos los nodos</option>' + r.nodos.map(n => `<option>${esc(n)}</option>`).join(''); sel.value = antes;
+  el('log-cuenta').textContent = r.lineas.length + ' de ' + r.total + ' líneas · ' + r.carpeta;
+  el('log-filas').innerHTML = r.lineas.slice().reverse().map(l => `<tr><td class="mono">${esc(l.hora)}</td><td>${esc(l.nodo)}</td><td><a class="pedido mono" onclick="verPedido('${esc(l.pedido)}')">${esc(l.pedido)}</a></td><td><b>${esc(l.operacion)}</b></td><td class="mono">${esc(l.datos)}</td></tr>`).join('') || '<tr><td colspan="5" class="gris">sin líneas</td></tr>';
+}
+
+async function nodos() {
+  const n = el('alta-nombre').value.trim(), ip = el('alta-ip').value.trim(), pl = el('alta-puerto').value.trim(), pc = el('alta-canal').value.trim();
+  el('alta-comando').textContent =
+`# en Docker, con el guion de la red de exposición (docs/fase2/exposicion.md):
+docker/expo.sh alta ${n} ${ip}
+
+# que es este docker run:
+docker run -d --restart=no --label p20=expo --name ${n} --network p20 --ip ${ip} \\
+  -v "$PWD/fase2/config.docker.expo.json:/app/fase2/config.json:ro" -v "$PWD/logs:/app/logs" -v "$PWD/expo/volumen:/app/volumen" \\
+  p20:expo borde -nombre ${n} -direccion ${ip}:${pl} -canal ${ip}:${pc} -config fase2/config.json
+
+# sin Docker, con la red de go run ./fase2/cmd/expo: escribir en su terminal
+borde ${n}`;
+  const filas = await caches();
+  const f = filas.find(x => x.nombre === n);
+  el('alta-estado').innerHTML = !f ? `<p>${chip(n + ' todavía no late en ningún directorio','gris')}</p>` :
+    `<p>${chip(n + (f.en_directorio?' late en el directorio':' está en la lista y no late'), f.en_directorio?'verde':'ambar')} ${f.contesta?chip('contesta /_copias: '+f.vista.copias.length+' copias','verde'):chip('no contesta','rojo')} ${f.en_lista?'':chip('no estaba en el JSON','azul')}</p>`;
+  const inter = filas.find(x => x.rol === 'intermedia');
+  el('intermedia').innerHTML = !red.jerarquia ? '<p class="nota">La jerarquía está apagada (<code>jerarquia: false</code>): cada borde pide al origen. Para armarla: <code>jerarquia: true</code> en el JSON, un proceso <code>borde -nombre intermedia</code>, y reiniciar los bordes para que pidan a esa <code>siguiente</code>.</p>' :
+    `<p>${chip('jerarquía encendida','verde')} ${inter && inter.contesta ? chip('intermedia viva · '+inter.vista.copias.length+' copias','verde') : chip('intermedia no contesta','rojo')} ${red.salto_al_origen?chip('salto al origen activado','azul'):chip('sin salto: si la intermedia calla, el borde no va al origen','ambar')}</p>
+     <p class="nota">Los bordes piden a la intermedia (<span class="mono">${esc(red.intermedia)}</span>) y el origen le avisa solo a ella; ella reenvía el aviso a los bordes vivos. ${red.salto_al_origen?'Si la intermedia calla, cada borde la aparta y pide directo al origen, y el origen avisa directo a los bordes.':''}</p>
+     <table><thead><tr><th>borde</th><th>pide a</th></tr></thead><tbody>${filas.filter(x => x.rol==='borde').map(x => `<tr><td>${esc(x.nombre)}</td><td>${x.contesta && x.vista.intermedia_apartada ? chip('origen (intermedia apartada)','ambar') : chip('intermedia','verde')}</td></tr>`).join('')}</tbody></table>`;
+}
+
+const pintores = {origenes, caches, directorios, lector: origenes, logs, nodos};
+async function refrescar() {
+  try {
+    if (!red) {
+      red = await api('/api/red');
+      el('resumen').textContent = `${red.nombre_cdn} · TTL ${red.ttl_segundos} s · STALE_LIMIT ${red.stale_limit_segundos} s · capacidad ${red.capacidad} bytes · latido ${red.latido_segundos} s · ${red.origenes.length} orígenes · ${red.directorios.length} directorios`;
+      el('lector-nota').innerHTML = red.lector === 'dns'
+        ? `El lector solo conoce el nombre <code>${esc(red.nombre_cdn)}</code>. Pregunta al DNS de la CDN, recibe las IP de los bordes vivos y pide a la primera. No elige borde ni lleva la lista. Es el mismo código de <code>cmd/cliente -dns</code>.`
+        : red.lector === 'directorio'
+        ? `En esta máquina todos los nodos comparten una IP, y el DNS no puede dar puertos. Por eso el lector toma los bordes vivos del directorio. En la red Docker usa el DNS, como un navegador.`
+        : `Esta configuración no tiene directorios: el lector usa la lista de bordes del JSON.`;
+    }
+    await pintores[activa]();
+  } catch (e) { el('resumen').textContent = 'error: ' + e.message; }
+}
+['alta-nombre','alta-ip','alta-puerto','alta-canal'].forEach(id => el(id).addEventListener('input', () => nodos()));
+pintarPestanas(); refrescar();
+setInterval(() => { if (el('auto').checked && activa !== 'logs' && document.visibilityState === 'visible') refrescar(); }, 2000);
+</script>
+</body>
+</html>

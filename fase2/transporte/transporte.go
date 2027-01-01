@@ -186,6 +186,41 @@ func IPLocalHacia(destino string) (string, error) {
 	return ip, err
 }
 
+// IPsLocales son las IPv4 de las interfaces de esta máquina que están
+// arriba, sin las de loopback. No abre ningún socket y no prueba nada: que
+// una IP esté en la lista no dice que se pueda marcar desde aquí (la de un
+// túnel de VPN se puede abrir para escuchar y no se puede marcar).
+//
+// Entra: nada. Sale: las IP, en el orden en que el sistema da las
+// interfaces; vacía si no se pueden leer.
+// Si el otro nodo no contesta: no aplica; no se llama a nadie.
+func IPsLocales() []string {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, in := range ifs {
+		if in.Flags&net.FlagUp == 0 || in.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		dirs, err := in.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, d := range dirs {
+			red, ok := d.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			if ip := red.IP.To4(); ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+				out = append(out, ip.String())
+			}
+		}
+	}
+	return out
+}
+
 // Direccion es "ip:puerto" donde este oyente espera.
 //
 // Entra: nada. Sale: esa dirección.

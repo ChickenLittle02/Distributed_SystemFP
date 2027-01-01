@@ -1,3 +1,6 @@
+// Prueba de los plazos por nivel (F2-R22): la intermedia espera al origen
+// un plazo, el borde espera a la intermedia ese plazo más el margen, y el
+// cliente espera al borde más que los dos. No abre sockets.
 package config
 
 import (

@@ -1,5 +1,9 @@
 #!/bin/sh
-# Elige el proceso de este contenedor: origen, borde o directorio (F2-R15).
+# Elige el proceso de este contenedor: origen, borde o directorio (F2-R15),
+# y desde el 1 ene también panel (la página de la exposición) y cliente
+# (un lector de línea de órdenes). Un origen del grupo `origenes` se
+# arranca con `origen -nombre origen-N`. La red de la exposición se
+# levanta con docker/expo.sh (docs/fase2/exposicion.md).
 # No resuelve nombres, no abre la caché y no arranca compose.
 # P20_ESCUCHA=0.0.0.0: el proceso escucha en todas las interfaces del
 # contenedor, para que docker -p alcance el puerto. Quien marca a otro
@@ -23,7 +27,7 @@
 #     IMAGEN directorio -nombre directorio-1 -config fase2/config.json
 set -e
 if [ "$#" -lt 1 ]; then
-	echo "uso: origen|borde|directorio [flags]" >&2
+	echo "uso: origen|borde|directorio|panel|cliente [flags]" >&2
 	exit 1
 fi
 export P20_ESCUCHA="${P20_ESCUCHA:-0.0.0.0}"
@@ -33,8 +37,10 @@ case "$rol" in
 origen) exec /usr/local/bin/origen "$@" ;;
 borde) exec /usr/local/bin/borde "$@" ;;
 directorio) exec /usr/local/bin/directorio "$@" ;;
+panel) exec /usr/local/bin/panel "$@" ;;
+cliente) exec /usr/local/bin/cliente "$@" ;;
 *)
-	echo "uso: origen|borde|directorio [flags]" >&2
+	echo "uso: origen|borde|directorio|panel|cliente [flags]" >&2
 	exit 1
 	;;
 esac

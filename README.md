@@ -18,6 +18,30 @@ python3 -m fase1.checklist             # los diez comportamientos comprobados en
 Cada nodo deja su historial en `logs/<nodo>.log` con el formato de [Registro de operaciones](#registro-de-operaciones);
 `grep "pedido=<id>" logs/*.log` reconstruye un pedido. El TTL provisional es 30 s y `STALE_LIMIT` es 60 s. Una corrida corta los acorta con `P20_TTL=3 P20_STALE_LIMIT=4`.
 
+## Cómo correr la fase 2 (sistema nativo en Go)
+
+Go 1.22 o superior, sin bibliotecas externas. Desde la raíz del repositorio:
+
+```text
+go test ./fase2/... -race            # todas las pruebas (unos 4 minutos; lanza procesos de verdad)
+go run ./fase2/cmd/expo              # la red entera en esta máquina, con la página en http://127.0.0.1:8080
+go run ./fase2/cmd/dosfallos         # mata cada par de tipos de nodo y comprueba que la red sigue y se recupera
+go run ./fase2/cmd/demo              # la demostración con fallos, leyendo por el nombre de la CDN (necesita dos IP locales)
+```
+
+`cmd/expo` levanta tres directorios, tres orígenes, la intermedia, tres bordes y la página. En su terminal se
+escribe `matar borde-2`, `lanzar borde-2`, `borde borde-4` (alta de un borde nuevo), `nodos` o `salir`. Un nodo
+suelto se arranca con `go run ./fase2/cmd/origen`, `cmd/borde`, `cmd/directorio`, `cmd/cliente` o `cmd/panel`, cada uno
+con `-config <json>` y `-nombre <nodo>`; los JSON de ejemplo están en `fase2/config*.json`. La red de la exposición en
+Docker, un `docker run` por nodo, se levanta con `docker/expo.sh`; la receta está en
+[docs/fase2/exposicion.md](docs/fase2/exposicion.md).
+
+Los documentos de esta fase están en `docs/fase2/`: cada decisión en [decisiones.md](docs/fase2/decisiones.md), el mapa
+del código y las corridas en [codigo.md](docs/fase2/codigo.md), las explicaciones con palabras propias en
+[explicaciones.md](docs/fase2/explicaciones.md) y el diseño en [diseno-nativo.md](docs/fase2/diseno-nativo.md).
+
+## Dónde está cada cosa de la fase 1
+
 Dónde está cada cosa: el tablero de tareas es [schedule.md](schedule.md); lo visible desde fuera,
 [docs/contrato.md](docs/contrato.md); los procesos y qué pone Ray, [docs/diagrama.md](docs/diagrama.md) y
 [docs/mapa-ray.md](docs/mapa-ray.md); el experimento de partición, [docs/experimento-fase1.md](docs/experimento-fase1.md);

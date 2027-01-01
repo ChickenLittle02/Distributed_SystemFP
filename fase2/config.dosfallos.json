@@ -1,0 +1,41 @@
+{
+  "origenes": [
+    {"nombre": "origen-1", "http": "127.0.0.1:8000", "canal": "127.0.0.1:8100", "contenido": "contenido"},
+    {"nombre": "origen-2", "http": "127.0.0.1:8010", "canal": "127.0.0.1:8110", "contenido": "contenido-origen-2"},
+    {"nombre": "origen-3", "http": "127.0.0.1:8020", "canal": "127.0.0.1:8120", "contenido": "contenido-origen-3"}
+  ],
+  "jerarquia": true,
+  "salto_al_origen": true,
+  "intermedia": {
+    "nombre": "intermedia",
+    "canal": "127.0.0.1:8104",
+    "siguiente": ""
+  },
+  "bordes": [
+    {"nombre": "borde-1", "direccion": "127.0.0.1:8001", "canal": "127.0.0.1:8101"},
+    {"nombre": "borde-2", "direccion": "127.0.0.1:8002", "canal": "127.0.0.1:8102"},
+    {"nombre": "borde-3", "direccion": "127.0.0.1:8003", "canal": "127.0.0.1:8103"}
+  ],
+  "clientes": 4,
+  "ttl_segundos": 30,
+  "stale_limit_segundos": 60,
+  "ttl_ausencia_segundos": 10,
+  "capacidad": 160,
+  "expulsion": "LRU",
+  "timeout_segundos": 2,
+  "ventana_primario_segundos": 2,
+  "evitar_borde_segundos": 10,
+  "cifrado": false,
+  "contenido": "contenido",
+  "logs": "logs",
+  "volumen": "",
+  "directorios": [
+    {"nombre": "directorio-1", "canal": "127.0.0.1:8111", "dns": "127.0.0.1:8151"},
+    {"nombre": "directorio-2", "canal": "127.0.0.1:8112", "dns": "127.0.0.1:8152"},
+    {"nombre": "directorio-3", "canal": "127.0.0.1:8113", "dns": "127.0.0.1:8153"}
+  ],
+  "latido_segundos": 2,
+  "nombre_cdn": "cdn.ejemplo.com",
+  "puerto_lector": 8001,
+  "red_bits": 24
+}

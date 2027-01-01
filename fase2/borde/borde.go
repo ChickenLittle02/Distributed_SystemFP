@@ -84,7 +84,14 @@
 // (F2-R21). Con TTL de 30 s cae entre 30 y 33. Con TTL de 3 s no se suma
 // nada. La marca de ausencia no lleva ese azar.
 //
-// No hace: no salta al origen si la intermedia calla, no abre sockets
+// Con la lista `origenes` (1 ene, dos fallos a la vez) el nodo pegado al
+// origen no tiene primario y respaldo fijos: prueba cada origen, un
+// intento a cada uno, y aparta al que calla (origenes.go, pedirOrigenes).
+// Con `salto_al_origen`, el borde detrás de la intermedia que no recibe
+// respuesta de ella la aparta y pide él mismo a los orígenes
+// (pedirConSalto). La revalidación manda también el hash de la copia.
+//
+// No hace: sin `salto_al_origen` no salta al origen si la intermedia calla, no abre sockets
 // y no tiene una segunda política (FIFO no entra). No acepta PUT ni
 // DELETE del lector. La intermedia no atiende lectores. El respaldo
 // no se prueba si el primario contestó, ni desde un borde cuyo
@@ -99,6 +106,7 @@ package borde
 import (
 	"container/list"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math/rand"
 	"net/http"
@@ -184,6 +192,10 @@ type Borde struct {
 	miembros      Miembros        // nil: direcciones de la configuración
 	reenviaVivos  bool            // la intermedia con directorio: reenvía a los bordes vivos
 	primarioHasta time.Time       // hasta cuándo el primario está apartado; cero = no lo está
+	// Con el grupo `origenes` y con salto_al_origen (origenes.go):
+	origenHasta     map[string]time.Time // origen → hasta cuándo está apartado
+	primarioVisto   string               // el último origen que dijo ser primario, o que otro señaló
+	intermediaHasta time.Time            // hasta cuándo la intermedia está apartada
 }
 
 // bajada es el GET al origen que ya salió por un nombre. Quien llega
@@ -225,6 +237,8 @@ func Nuevo(nombre string, cfg *config.Config) *Borde {
 		avisos:    map[string]avisoVisto{},
 		sueltas:   map[string]int{},
 		azar:      rand.Intn,
+
+		origenHasta: map[string]time.Time{},
 	}
 	b.cargarVolumen()
 	return b
@@ -363,7 +377,15 @@ func (b *Borde) PerderAvisos(activo bool) bool {
 // Si aplica, saca de enVuelo la bajada de ese nombre. Quien ya esperaba
 // sigue en esa bajada. Un pedido que llega después abre otra. Un aviso
 // perdido (202) no saca la entrada.
-func (b *Borde) Avisos() http.Handler { return http.HandlerFunc(b.aviso) }
+func (b *Borde) Avisos() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == RutaCopias {
+			b.darCopias(w, r)
+			return
+		}
+		b.aviso(w, r)
+	})
+}
 
 func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -471,6 +493,10 @@ func (b *Borde) aviso(w http.ResponseWriter, r *http.Request) {
 func (b *Borde) Canal() http.Handler { return http.HandlerFunc(b.servirCanal) }
 
 func (b *Borde) servirCanal(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == RutaCopias {
+		b.darCopias(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, protocolo.RutaInvalidar) {
 		b.aviso(w, r)
 		return
@@ -496,7 +522,13 @@ func (b *Borde) servirCanal(w http.ResponseWriter, r *http.Request) {
 	switch e.Resultado {
 	case protocolo.Hit, protocolo.Miss:
 		w.Header().Set(protocolo.CabVersion, strconv.Itoa(e.Version))
-		if local != "" && local == strconv.Itoa(e.Version) {
+		hashLocal := r.Header.Get(protocolo.CabHashLocal)
+		mismoHash := hashLocal == ""
+		if !mismoHash {
+			h := sha256.Sum256(e.Bytes)
+			mismoHash = hashLocal == hex.EncodeToString(h[:])
+		}
+		if local != "" && local == strconv.Itoa(e.Version) && mismoHash {
 			w.Header().Set(protocolo.CabMisma, "si")
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -835,6 +867,11 @@ func (b *Borde) traer(pedido, recurso string, baj *bajada, revalidar bool, versi
 	cab := map[string]string{protocolo.CabPedidoID: pedido}
 	if revalidar {
 		cab[protocolo.CabVersionLocal] = strconv.Itoa(versionLocal)
+		// También el hash de la copia: si cambió el escritor, el mismo número
+		// de versión puede traer otro contenido (fase2/origen/sucesion.go).
+		if h := b.hashDeCopia(recurso, versionLocal); h != "" {
+			cab[protocolo.CabHashLocal] = h
+		}
 	}
 	resp, destino, err := b.pedirArriba(pedido, recurso, cab)
 	if err != nil {
@@ -870,6 +907,15 @@ func (b *Borde) traer(pedido, recurso string, baj *bajada, revalidar bool, versi
 		}
 		if resp.Cabeceras.Get(protocolo.CabResultado) == protocolo.SirveObsoleta {
 			return b.pasarObsoleta(pedido, recurso, version, resp.Cuerpo)
+		}
+		if revalidar && destino == "respaldo" && version < versionLocal {
+			// Contestó un origen que no es el primario y va por una versión
+			// menor que mi copia: está atrasado. Su archivo no reemplaza al
+			// mío ni se le entrega al lector; vale STALE_LIMIT con mi copia.
+			registro.Registrar(b.nombre, pedido, "respaldo_no_confirma",
+				registro.D("recurso", recurso), registro.D("version", version),
+				registro.D("version_conocida", versionLocal))
+			return b.aplicarLimite(pedido, recurso)
 		}
 		if revalidar {
 			datos := []registro.Dato{
@@ -1299,10 +1345,24 @@ func (b *Borde) expulsarCuerpo() *copia {
 // respaldo, el fallo del primario ya quedó anotado aquí y el error es
 // el del respaldo.
 func (b *Borde) pedirArriba(pedido, recurso string, cab map[string]string) (*protocolo.Respuesta, string, error) {
-	plazo := b.cfg.Plazo()
+	detras := b.cfg.DetrasDeIntermedia()
+	if detras && b.cfg.SaltoAlOrigen {
+		return b.pedirConSalto(pedido, recurso, cab)
+	}
+	if !detras && b.cfg.VariosOrigenes() {
+		return b.pedirOrigenes(pedido, recurso, cab)
+	}
 	hacia, respaldo := b.arriba()
+	return b.pedirPrimarioORespaldo(pedido, recurso, cab, hacia, respaldo, b.cfg.PlazoArriba())
+}
+
+// pedirPrimarioORespaldo es el camino de antes del grupo `origenes`: un
+// intento a `hacia` y, si hay respaldo y el primero calla, otro al respaldo.
+// plazoSolo es el plazo cuando no hay respaldo.
+func (b *Borde) pedirPrimarioORespaldo(pedido, recurso string, cab map[string]string, hacia, respaldo string, plazoSolo time.Duration) (*protocolo.Respuesta, string, error) {
+	plazo := b.cfg.Plazo()
 	if respaldo == "" {
-		resp, err := protocolo.Pedir(hacia, b.cfg.PlazoArriba(), http.MethodGet, "/"+recurso, cab, nil)
+		resp, err := protocolo.Pedir(hacia, plazoSolo, http.MethodGet, "/"+recurso, cab, nil)
 		return resp, "siguiente", err
 	}
 	if b.primarioApartado() {

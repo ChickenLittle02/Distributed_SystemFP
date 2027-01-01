@@ -206,6 +206,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
 - Revisa: Samy (21 dic). Observaciones de la revisión: de acuerdo (F2-S25), con una reserva para el informe: con N=3 hay un solo paquete y la intermedia es un punto único de fallo para los tres bordes (si cae, el origen vive y nadie lo alcanza; los bordes solo tienen `STALE_LIMIT`). Por eso F2-J13 corre plana, y la jerarquía se presenta como el diseño cuando hay más bordes que N=3. La carta al profesor (`Decisiones_Conciliar_Profe.md`) no la menciona: hay que añadirla antes de mandarla.
+- Nota del 1 ene (dos fallos a la vez): sin `salto_al_origen` esta entrada sigue valiendo: el borde no salta al origen si la intermedia calla. Con `salto_al_origen: true` el borde aparta a la intermedia y pide él mismo a los orígenes, y el origen avisa directo a los bordes si la intermedia no recibe el aviso. Entrada del 1 ene «La intermedia deja de ser un punto único de fallo: `salto_al_origen`».
 
 ### 2026-12-17 — Respaldo: ventana de un plazo y bitácora
 
@@ -361,6 +362,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Revisa: Rubén (31 dic, F2-S22). De acuerdo. Las observaciones (1), (3), (4), (5) y (6) están cerradas. La (2) queda como límite: `config.docker.json` sigue sin respaldo; `config.docker.ciudades.json` sí lo nombra, y las corridas Docker de dos ciudades levantan ese proceso. Detalle en la entrada del 31 dic «F2-S22: el rol del respaldo queda confirmado, con Docker plano sin respaldo». F2-S22 queda en `[x]`. Esta revisión no cierra F2-S23.
 - El 1 ene se cierra ese límite: `config.docker.json` nombra `172.28.0.11`. Detalle en la entrada del 1 ene «config.docker.json nombra el respaldo».
 - Revisa: Rubén (1 ene, F2-S23). De acuerdo. Las observaciones (1) a (5) están cerradas. Detalle en la entrada del 1 ene «F2-S23: la línea nueva llega al respaldo». F2-S23 queda en `[x]`. Esta revisión no cierra F2-S24 ni F2-J16.
+- Nota del 1 ene (dos fallos a la vez): esta entrada sigue valiendo tal cual para las configuraciones con `respaldo`. Con la lista `origenes` sigue habiendo un solo escritor a la vez, pero ya no es siempre el mismo proceso: si el primario muere, asume el siguiente de la lista. La objeción de esta entrada (desde el respaldo no se distingue un primario muerto de uno incomunicado) se contesta con los directorios como testigos y con el número de mandato. Entrada del 1 ene «Dos fallos a la vez: tres orígenes y sucesión del escritor».
 
 ### 2026-12-21 — La versión, el hash y la bitácora del origen viven en `.estado.json`
 
@@ -711,6 +713,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Nota del 31 dic: el directorio se queda implementado hasta el informe y la demostración finales. Un usuario con navegador no consulta `GET /_nodos`: eso lo hacen los nodos. El lector solo pregunta el nombre.
 - Implementa: Samy
 - Revisa: Rubén (31 dic, F2-S19)
+- Nota del 1 ene (dos fallos a la vez): el directorio sigue sin elegir al primario. Guarda y devuelve un número más por nodo, `mandato`, y no lo compara. Quien decide es cada origen, y usa lo que ve en los directorios como testigo de que el primario dejó de latir. Entrada del 1 ene «Dos fallos a la vez: tres orígenes y sucesión del escritor».
 
 ### 2026-12-26 — El DNS vive en el directorio y da varias IP
 
@@ -832,6 +835,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está en el código: en los archivos citados en cada punto.
 - Implementa: Samy (redacción)
 - Revisa: Rubén (pendiente). Samy la leyó al escribirla.
+- Nota del 1 ene: Rubén la leyó. Cinco líneas coinciden. La de expulsión dice que el `hit` mueve la copia al frente; el código la pasa al final. Entrada «F2-J14: revisión de las seis decisiones abiertas».
 
 ### 2026-12-28 — Docker: las dos ciudades son dos `/24` de una red enrutada
 
@@ -1137,6 +1141,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 3. El código contrastado: `fase2/transporte/transporte.go`, `fase2/cliente/cliente.go` (`Pedir`, `leer`), `fase2/borde/borde.go` (`pedirArriba`, `traer`), `fase2/origen/origen.go` (`put`), `fase2/origen/replica.go` (`replicar`, `recibirLinea`, `PonerseAlDia`), `fase2/miembros/miembros.go` (`Seguir`), `fase2/dns/resolutor.go`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Reintentar no es siempre cambiar de destino».
 - Implementa: Samy
 - Revisa: Rubén (31 dic)
+- Nota del 1 ene: re-revisada y cerrada. Entrada «F2-S14: las tres observaciones de reintentos y duplicados quedan cerradas».
 
 ### 2026-12-31 — F2-S15: aviso perdido, vuelta y confianza quedan revisados, con cuatro observaciones
 
@@ -1147,6 +1152,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 4. El código contrastado: `fase2/origen/origen.go` (`invalidar`), `fase2/borde/borde.go` (`aviso`, `PerderAvisos`), `fase2/borde/volumen.go` (`cargarVolumen`, `Reconciliar`), `fase2/cmd/borde/main.go`, `fase2/origen/replica.go`, `fase2/cmd/origen/main.go`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El aviso perdido y la confianza tienen que nombrar el directorio».
 - Implementa: Samy
 - Revisa: Rubén (31 dic)
+- Nota del 1 ene: re-revisada y cerrada. Entrada «F2-S15: las cuatro observaciones del aviso perdido, la vuelta y la confianza quedan cerradas».
 
 ### 2026-12-31 — F2-S19: el DNS, el directorio, `indice.txt` y la demo quedan revisados, con tres observaciones
 
@@ -1187,7 +1193,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `docs/fase2/diseno-nativo.md` (secciones 1 a 4), `docs/fase2/diagrama.md`, `docs/fase2/codigo.md` (`fase2/dns`) y `schedule.md`.
 - Implementa: Samy
 - Revisa: Rubén (pendiente)
-- Nota del 1 ene: primero quedó re-revisada F2-S19; más tarde se re-revisó F2-S10. F2-S12 se re-revisó y cerró después ese mismo día. Más tarde aún se re-revisó y cerró F2-S13. F2-S14 y F2-S15 continúan pendientes. Entradas «F2-S12: las cuatro observaciones del protocolo quedan cerradas» y «F2-S13: las tres observaciones de la identidad y la lista quedan cerradas».
+- Nota del 1 ene: primero quedó re-revisada F2-S19; más tarde se re-revisó F2-S10. F2-S12 se re-revisó y cerró después ese mismo día. Más tarde aún se re-revisó y cerró F2-S13. F2-S14 y F2-S15 continúan pendientes. Entradas «F2-S12: las cuatro observaciones del protocolo quedan cerradas» y «F2-S13: las tres observaciones de la identidad y la lista quedan cerradas». Más tarde ese mismo día se re-revisó y cerró F2-S14; F2-S15 continúa pendiente. Entrada «F2-S14: las tres observaciones de reintentos y duplicados quedan cerradas». Más tarde ese mismo día se re-revisó y cerró F2-S15. Entrada «F2-S15: las cuatro observaciones del aviso perdido, la vuelta y la confianza quedan cerradas».
 
 ### 2027-01-01 — F2-S10: las dos observaciones del diagrama quedan cerradas
 
@@ -1377,4 +1383,210 @@ Quedan como nota, sin exigir cambio: la fila de historial no nombra `registro_fa
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 2. El código contrastado: `fase2/origen/estado.go` (`escanear`), `fase2/origen/origen.go` (`leer`, `servir`, `get`), `fase2/origen/replica.go` (`unaPasada`, `PonerseAlDia`), `fase2/protocolo/protocolo.go` (`NuevoPedidoID`), `fase2/config/config.go` (`Validar`, `CadaLatido`, `Concesion`), `fase2/miembros/miembros.go`, `fase2/cliente/cliente.go` (`Pedir`), `fase2/dns/resolutor.go`, `fase2/borde/borde.go` (colapso), y el arranque de `fase2/cmd/origen`, `fase2/cmd/borde`, `fase2/cmd/cliente` y `fase2/cmd/directorio`. El mapa: `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S13». La casilla: `schedule.md`, F2-S13. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «La lista y el `pedido_id` quedan cerrados».
 - Implementa: Samy
 - Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-S14: las tres observaciones de reintentos y duplicados quedan cerradas
+
+- Decisión: Rubén re-revisa F2-S14 y la cierra. La sección 3 de `docs/fase2/diseno-nativo.md` acota «siempre cambia de destino» a un mismo pedido. El latido y la puesta al día vuelven al mismo destino y el texto explica por qué no son reintentos de un pedido. `file_doesnt_exist` es final: el cliente no prueba otro borde. Con `-dns`, si un directorio calla, contesta con error o no da ninguna IP, el cliente pregunta al siguiente; el que falló queda al final `evitar_borde_segundos`; si ninguno da una IP, el resultado es `rechaza`. El código no cambió. F2-S14 queda en `[x]`.
+- Alternativas consideradas: dejarla en `[~]` porque el nodo pegado al origen también prueba el respaldo si el primario contestó un estado que no es `200`, `304` ni `404`; reescribir la sección 3; exigir una corrida de código para cerrar un documento.
+- Por qué esta: Samy no cambió el comportamiento, cambió el texto para que diga lo que el código ya hacía. Quien lee solo la sección 3 ve ahora las dos llamadas que vuelven al mismo destino, el `404` final y el DNS siguiente. El resto de la sección coincide con el código: el transporte no reintenta; el cliente manda el mismo `pedido_id` al siguiente borde si uno calla o responde `rechaza`; el nodo pegado al origen prueba el respaldo una vez; un `404` del primario no se prueba en el respaldo; el borde no repite contra `siguiente`; un mensaje ilegible es `respuesta_invalida` y `rechaza`; un `503 rechaza` de `siguiente` aplica `STALE_LIMIT`; el aviso y la réplica son un intento; `PUT` sube la versión aunque el contenido sea igual; `seq` menor o igual es `duplicado`; ningún nodo guarda los `pedido_id` vistos. Esta casilla revisa un documento: no se corrió código.
+- Qué no resuelve: no cierra F2-S15 ni F2-J08. No reescribe `docs/fase2/diseno-nativo.md`. La sección 4 sigue pendiente de re-revisión. Quedan como nota, sin exigir cambio: el cliente usa un `http.Transport` propio con `DisableKeepAlives`; `DELETE` repetido da `404` si el primero ya borró; si el primario contesta un estado que no es `200`, `304` ni `404`, `pedirArriba` también prueba el respaldo, y la sección 1 ya dice «si el primario no contestó».
+- Nota del 1 ene: re-revisada y cerrada. Entrada «F2-S15: las cuatro observaciones del aviso perdido, la vuelta y la confianza quedan cerradas».
+- Dónde está: `docs/fase2/diseno-nativo.md`, sección 3. El código contrastado: `fase2/transporte/transporte.go` (`Marcar`), `fase2/protocolo/protocolo.go` (`Pedir`), `fase2/cliente/cliente.go` (`Pedir`, `leer`, `clienteHTTP`), `fase2/dns/resolutor.go` (`Bordes`), `fase2/borde/borde.go` (`pedirArriba`, `traer`, `sinOrigen`, `aplicarLimite`, `noExiste`, `aviso`), `fase2/origen/origen.go` (`put`, `delete`, `leer`, `invalidar`), `fase2/origen/replica.go` (`replicar`, `recibirLinea`, `aplicar`, `darBitacora`, `PonerseAlDia`, `unaPasada`), `fase2/miembros/miembros.go` (`Seguir`, `unaRonda`), y el arranque de `fase2/cmd/cliente` (`-dns`). El mapa: `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S14». La casilla: `schedule.md`, F2-S14. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Reintentos y duplicados quedan cerrados».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-J14: revisión de las seis decisiones abiertas
+
+- Decisión: Rubén lee F2-J14. La entrada del 28 dic «Las decisiones que el README dejó abiertas, juntas (F2-J14)» nombra las seis. Selección, `STALE_LIMIT`, «el origen no responde», invalidación perdida y lista estática coinciden con el código y con las entradas que citan. F2-J14 sigue en `[~]`.
+- Alternativas consideradas: dar F2-J14 por `[x]` porque las seis están nombradas en un solo sitio; reescribir aquí la línea de expulsión; cerrar de paso F2-S11.
+- Por qué esta: la casilla pide que los dos lean esas seis líneas. Cinco se pueden explicar con el código de hoy. La de expulsión dice que un `hit` mueve la copia al frente. En `fase2/borde/borde.go` el frente es la menos usada: `expulsarCuerpo` saca de ahí, y un `hit` o un `guarda` pasan la copia al final (`MoveToBack`, `PushBack`). La entrada del 10 dic «Expulsión LRU, capacidad 2, y los tres estados de la copia» ya lo dice así, y la del 22 dic de `STALE_LIMIT` también: al servir la obsoleta, la copia pasa al final. Esa corrección la hace quien escribió la entrada del 28 dic.
+- Qué no resuelve: no cierra F2-J14. No reescribe la entrada del 28 dic. No cierra F2-S11 ni F2-J16. No cambia el código. Queda como nota: la línea de expulsión cita `guardar` y no nombra el `MoveToBack` del `hit`; la de invalidación perdida nombra `PerderAvisos` y el borde apagado, y no la cuarta huella del aviso ni el borde fuera de la lista viva, que la sección 4 ya nombra.
+- Dónde está: `docs/fase2/decisiones.md`, entrada del 28 dic «Las decisiones que el README dejó abiertas, juntas (F2-J14)». El código contrastado: `fase2/cliente/selector.go`, `fase2/cliente/cliente.go` (`Pedir`, `llamar`, `leer`), `fase2/cmd/cliente/main.go` (`-dns`), `fase2/dns/resolutor.go` (`Bordes`), `fase2/borde/borde.go` (`guardar`, `expulsarCuerpo`, `Pedir`, `aplicarLimite`, `sinOrigen`, `pedirArriba`, `PerderAvisos`), `fase2/config.json`, `fase2/config/config.go` (`ParaStale`, `Validar`), `fase2/cmd/borde/main.go` (`-perder-avisos`), `fase2/origen/origen.go` (`invalidar`). El mapa: `docs/fase2/codigo.md`, «Revisión del 1 ene: F2-J14». La casilla: `schedule.md`, F2-J14. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Las seis decisiones abiertas, y el `hit` que no va al frente».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-S15: las cuatro observaciones del aviso perdido, la vuelta y la confianza quedan cerradas
+
+- Decisión: Rubén re-revisa F2-S15 y la cierra. La sección 4 de `docs/fase2/diseno-nativo.md` nombra ya la cuarta huella del aviso: si vuelve ilegible o con un estado que no es `200` ni `202`, el origen anota `nodo_caido` con `causa=mensaje_ilegible` o `causa=estado_<código>`. Con `directorios`, un borde fuera de la lista viva no recibe avisos, con la misma cota de 33 s, y el que vuelve se anuncia. La confianza nombra el directorio y el DNS, y que un tercero puede anunciarse como primario con una encarnación mayor. Con volumen, si el primario calla en la reconciliación, se prueba el respaldo. El código no cambió. F2-S15 queda en `[x]`.
+- Alternativas consideradas: dejarla en `[~]` porque la lista del origen puede tardar un latido más después de que el directorio retire a un borde; reescribir la sección 4; exigir una corrida de código para cerrar un documento.
+- Por qué esta: Samy no cambió el comportamiento, cambió el texto para que diga lo que el código ya hacía. Quien lee solo la sección 4 ve ahora las cuatro huellas, el directorio en el aviso perdido y en la vuelta, el respaldo en la reconciliación, y la confianza del latido y del DNS. El resto de la sección coincide con el código: el aviso sale una vez; `nodo_caido`, `timeout` y `202` coinciden; la cota es 33 s; sin volumen el borde arranca vacío; con volumen el hash se recalcula y se reconcilia antes de atender; el primario recorre la carpeta; el respaldo pide la cola; el canal en claro deja publicar a quien alcance el primario, marcar copias con un aviso falso y mandar una línea al respaldo si el hash coincide con el cuerpo. Esta casilla revisa un documento: no se corrió código.
+- Qué no resuelve: no cierra F2-J08. No reescribe `docs/fase2/diseno-nativo.md`. Quedan como nota, sin exigir cambio: la lista del origen puede tardar un latido más (hasta 2 s) después de que el directorio retire a un borde; si ningún directorio contesta, vale la última lista; la reconciliación también tira una copia si la versión coincide y el hash no. Un `PUT` que crea o un `DELETE` también avisa `indice.txt`, y un cambio de hash en disco sube la versión y no manda aviso: la sección 4 ya lo dice.
+- Dónde está: `docs/fase2/diseno-nativo.md`, sección 4. El código contrastado: `fase2/origen/origen.go` (`invalidar`, `destinosAviso`, `put`, `delete`, `leer`, `Abrir`, `servir`), `fase2/origen/estado.go` (`escanear`), `fase2/origen/replica.go` (`recibirLinea`, `aplicar`, `PonerseAlDia`, `unaPasada`), `fase2/borde/borde.go` (`aviso`, `PerderAvisos`, `plazoFrescura`, `pedirArriba`, `reenviarAviso`, `Handler`), `fase2/borde/volumen.go` (`cargarVolumen`, `Reconciliar`), `fase2/miembros/miembros.go` (`Consultar`, `Latir`, `aplicar`, `Canal`), `fase2/directorio/servidor.go` (`latido`, `valido`, `Vigilar`), `fase2/dns/servidor.go`, `fase2/cliente/selector.go`, `fase2/transporte/transporte.go`, `fase2/transporte/udp.go`, y el arranque de `fase2/cmd/borde` y `fase2/cmd/origen`. El mapa: `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S15». La casilla: `schedule.md`, F2-S15. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El aviso perdido, la vuelta y la confianza quedan cerrados».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-J16: la corrida del respaldo queda revisada
+
+- Decisión: Rubén revisa F2-J16 y repite la corrida. En Docker, red `p20`, con `fase2/config.docker.json`, un `docker run` por nodo y sin compose: origen, respaldo y `borde-2`. Con el respaldo apagado se crea `nuevo.txt`, se modifica `apunte.txt` y se borra `apunte-2.txt`; `apunte-3.txt` no se toca. Los tres cambios responden `X-Respaldo: sin_respuesta`. Al levantar el respaldo: `pide_bitacora desde=4 lineas=5 archivos=3 aplicado_hasta=9 resultado=al_dia`. El `GET` al respaldo da `nuevo.txt` versión 1, `apunte.txt` versión 2 y `404` con `X-Version: 2` en el borrado. Con el primario apagado, `borde-2` sin copia pide `nuevo.txt`: `timeout destino=siguiente`, el respaldo `responde` y el borde `guarda`. El pedido siguiente es `hit`. `apunte-3.txt` anota `primario_apartado`. `PUT` al respaldo: `403`. El código no cambia. F2-J16 queda en `[x]`.
+- Alternativas consideradas: dar por buena la corrida del 28 dic sin repetirla; exigir la corrida con el primario caído publicando, como decía el texto original de la casilla; exigir `nodo_caido` en Docker; usar los puertos publicados del host.
+- Por qué esta: la casilla pide que Rubén la revise. Los logs del 28 dic no están en esta máquina. Desde «Un solo escritor» la corrida que queda es la simétrica, más la lectura con el primario apagado. Un contenedor parado da `timeout`: su IP deja de existir y nadie rechaza la conexión. En esta máquina el puerto publicado del host no llega al proceso; los pedidos salen desde un contenedor en `p20`. Las cinco líneas son los tres cambios más dos de `indice.txt`. F2-J09 no cambia.
+- Qué no resuelve: no cierra F2-J14 ni F2-S11. No cambia el código. No corre F2-J09 otra vez. No publica con el primario caído: el respaldo sigue dando `403`.
+- Dónde está: `fase2/config.docker.json`, `fase2/origen/replica.go` (`PonerseAlDia`, `unaPasada`), `fase2/origen/origen.go` (`put`, `delete`, `avisarYReplicar`), `fase2/borde/borde.go` (`pedirArriba`). Corrida: `docs/fase2/codigo.md`, «Revisión del 1 ene: F2-J16». Evidencia: `logs/j16-1ene/`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «La corrida del respaldo: la cola al volver, y la lectura si el primario calla».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-R13: comentarios y decisiones que faltan en el código de Samy
+
+- Decisión: Rubén recorre el código de Samy (F2-R13). Las funciones, tipos y constantes públicas de `registro`, `protocolo`, `origen`, `cliente`, `config`, `directorio`, `dns`, `miembros`, `demo` y sus `cmd` llevan la línea del tablero. Faltan cabeceras y hay decisiones que el código ya tomó. El código no cambia. F2-R13 queda en `[x]`.
+  Cabeceras que faltan: `fase2/dns/servidor.go` y `fase2/dns/resolutor.go` no dicen lo que no hacen. `cliente/vivos_test.go`, `config/directorio_test.go`, `config/plazos_test.go` y `demo/demo_test.go` no tienen cabecera.
+  Decisiones visibles sin entrada propia: la regla de nombre válido del origen y que se mira antes que el método (un `PUT` con nombre inválido da `400` y no `405`); el `PUT` escribe el archivo en sitio con `os.WriteFile`, y ni ese archivo ni `.estado.json` llaman a `fsync`; `clienteHTTP` pone `FallbackDelay: -1`; un error de `http.ReadResponse` o `ErrCuerpoGrande` en `protocolo.Pedir` no es `*transporte.Fallo`; `NuevoPedidoID` ignora el error de `rand.Read`; el identificador de la pregunta DNS sale de `math/rand` y `dns.Servir` atiende un datagrama detrás de otro; si el respaldo no tiene `respaldo_http`, `cmd/origen` se queda en `select {}`. El mapa de `fase2/cmd` no nombra `cmd/directorio` ni `cmd/demo`.
+- Alternativas consideradas: completar Rubén los comentarios que faltan; dejar F2-R13 en `[~]` hasta que Samy los complete; recorrer también el código de Rubén.
+- Por qué esta: la casilla pide recorrer y señalar. Completar el comentario o la entrada lo hace quien escribió el archivo, igual que F2-S17. El código de Rubén ya lo recorrió Samy.
+- Qué no resuelve: no cambia el código. No cierra F2-J08, F2-J14 ni F2-S11. No cierra F2-R14. `Validar` sin `ttl_segundos > 0` ya lo anotó F2-S17.
+- Dónde está: los archivos citados. El mapa: `docs/fase2/codigo.md`, «Revisión del 1 ene: F2-R13». La casilla: `schedule.md`, F2-R13. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El código de Samy: la línea del tablero está, y faltan cabeceras y algunas decisiones».
+- Implementa: Samy (código); Rubén (recorrido)
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-J08: el checklist, del lado de Rubén
+
+- Decisión: Rubén recorre F2-J08. Las ocho secciones de `docs/fase2/diseno-nativo.md` tienen casilla en `[x]`: F2-S12 a F2-S15 y F2-R09 a F2-R12. Los cinco JSON tienen `cifrado: false` y `Validar` rechaza `true`. La corrida nativa no importa Ray ni lo deja como dependencia. El cliente pide al borde; el borde baja de `siguiente`; no hay proxy ni caché externa. `fase1/interfaz.py` no es la interfaz de esta fase. F2-J13 pasó el 1 ene con N=3, M=4 y procesos separados. F2-J08 queda en `[~]`: falta leer juntos las ocho respuestas.
+- Alternativas consideradas: cerrar F2-J08 porque cada sección ya fue revisada por el otro; dar por buena la corrida de J13 del 28 dic sin repetirla; esperar a Samy para comprobar también `cifrado`, Ray y el proxy.
+- Por qué esta: la casilla pide el checklist juntos. Cada sección ya la revisó el otro por su casilla. Lo que falta es leerlas los dos en la misma sentada. El resto del checklist sí se puede comprobar solo, y se comprobó el 1 ene.
+- Qué no resuelve: no cierra F2-J08. No cierra F2-J07, F2-J14 ni F2-S11. No cambia el código. No corre F2-J09 ni F2-J16 otra vez.
+- Dónde está: `docs/fase2/diseno-nativo.md`; `go.mod`; los JSON de `fase2/`; `fase2/cliente/cliente.go`; `fase2/borde/borde.go`. Corrida: `docs/fase2/codigo.md`, «Revisión del 1 ene: F2-J08». Evidencia: `logs/j08-1ene/`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El checklist de la fase 2: lo que se puede comprobar solo, y las ocho respuestas».
+- Implementa: Rubén y Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — Dos fallos a la vez: tres orígenes y sucesión del escritor
+
+- Qué pide el curso: la metodología pide seguir dando servicio y recuperarse cuando fallan dos componentes cualesquiera a la vez. Hasta hoy la red tenía un primario y un respaldo que no publica: con el primario caído nadie podía publicar, y con los dos caídos no quedaba origen.
+- Decisión: la configuración acepta una lista `origenes` (nombre, `http`, `canal`, `contenido`). Son tres procesos del mismo programa, `cmd/origen -nombre origen-N`. Uno solo escribe, el primario; los otros reciben cada línea y atienden `GET`. Si el primario muere, asume el primero de la lista que siga vivo. Las reglas, completas:
+  1. Al arrancar, todo origen del grupo es respaldo. El rol no se guarda en disco.
+  2. Cada `latido_segundos` cada origen hace una ronda: pregunta `GET /_estado` a los otros orígenes (un intento a cada uno, con medio latido de plazo) y mira qué dicen los directorios.
+  3. Un respaldo que ve un primario lo sigue. Si su estado no viene de ese escritor, copia la tabla del primario antes de aceptar sus líneas (`iguala`).
+  4. Un respaldo que no ve ningún primario asume si se cumplen las cuatro cosas: no le contestó ningún origen que vaya antes que él en la lista; el silencio ya duró una concesión (tres latidos), salvo que todos los demás hayan contestado y ninguno escriba, caso en que asume en el momento; los directorios tampoco muestran un primario vivo; y él ve al menos un directorio.
+  5. Antes de asumir se iguala con el origen vivo que vaya más adelantado, para no perder una línea que el primario anterior entregó a otro y no a él. Después sube el `mandato` en uno y lo anuncia en su latido.
+  6. Cada línea de réplica lleva el `mandato` de quien la escribió (`X-Mandato`). Un origen rechaza con `409` y `X-Replica: mandato_viejo` la línea de un mandato menor que el que conoce. El primario que recibe ese rechazo cede en el acto y a quien publicó le contesta `409` con `X-Resultado: relevado`.
+  7. Un primario cede si ve a otro primario con mandato mayor, o con el mismo mandato y antes en la lista. Al ceder se iguala con el nuevo; lo que él había publicado solo se descarta y queda anotado (`descarta_divergente`).
+  8. Un primario que durante una concesión no ve ningún directorio ni a ningún otro origen deja de publicar: `PUT` y `DELETE` contestan `503` con causa `sin_testigos`. Sigue atendiendo `GET`. Cuando vuelve a ver a alguien, publica otra vez (`testigos_de_vuelta`).
+  9. Un respaldo que recibe `PUT` o `DELETE` contesta `403` y dice quién es el primario en `X-Primario` y `X-Primario-Http`. No reenvía la publicación.
+  10. Un origen que vuelve arranca como respaldo y no recupera el papel: sigue al que escribe.
+- Alternativas consideradas: (a) dejar un primario fijo y agregar solo un segundo respaldo: con el primario y un respaldo caídos se sigue leyendo, pero nadie publica hasta que alguien lo reinicie a mano; (b) consenso por mayoría (Raft o Paxos) entre los tres orígenes: con dos de tres caídos no hay mayoría y el que queda no podría publicar, que es justo el caso que pide el curso; (c) que los directorios elijan al primario: hoy son tres procesos independientes que no se hablan, y hacerlos votar es escribir ese mismo consenso en otro lado; (d) que cualquier respaldo asuma con solo dejar de ver al primario: es la objeción del 21 dic, dos escritores en cuanto la red se parte.
+- Por qué esta: el orden de la lista decide sin votar, así que funciona con un solo origen vivo. Los directorios son procesos aparte y ya retiran a un nodo que deja de latir: que tampoco ellos vean al primario es una segunda opinión que no depende del enlace entre los dos orígenes. El `mandato` hace que, si aun así llega a haber dos escritores, gane uno solo y el otro lo sepa en su primer intento de réplica. El primario que se queda sin testigos se calla él mismo, que es el lado que faltaba de esa objeción. No se usa ninguna biblioteca: todo son `GET` y `POST` por el canal que ya existía.
+- Qué no resuelve: no es consenso por mayoría. Si la red se parte de modo que el primario ve un directorio y un respaldo ve otro que ya retiró al primario, hay dos escritores hasta que se vean; al verse gana el mandato mayor y lo que publicó el otro se descarta. Una línea que el primario escribió y no alcanzó a entregar a nadie antes de morir se pierde si él no vuelve; si vuelve, se descarta al igualarse (queda anotada). Después de morir el primario hay un rato sin publicar: la concesión más la ronda, unos 8 a 10 s con latido de 2 s (medido). Sin `directorios` no hay testigos: vale solo el sondeo entre orígenes y la regla 8 no aplica. Tres orígenes caídos a la vez quedan fuera. Un borde que guardó una versión que después se descartó no la cambia por una de número menor: vuelve a pedirla al origen en cada pedido hasta que una publicación nueva pase ese número.
+- Dónde está en el código: `fase2/origen/sucesion.go` (`AbrirEnGrupo`, `RondaSucesion`, `rondaPrimario`, `rondaRespaldo`, `asumir`, `igualarCon`, `darEstado`), `fase2/origen/replica.go` (`replicar`, `replicarA`, `recibirLinea`, `imponer`), `fase2/origen/origen.go` (`servir`, `relevado`, `canalDe`), `fase2/origen/estado.go` (`mandato` y `sincronizado` en `.estado.json`, `Linea.Mandato`), `fase2/config/config.go` (`Origenes`, `ParaOrigen`, `VentanaSucesion`), `fase2/directorio/tabla.go` (`Nodo.Mandato`), `fase2/miembros/miembros.go` (`Contestaron`, `Primario`, `Origenes`, `Anunciar`), `fase2/protocolo/protocolo.go` (`X-Mandato`, `X-Rol`, `X-Primario`, `X-Primario-Http`), `fase2/cmd/origen` (`-nombre`, `enGrupo`). Ejemplo: `fase2/config.dosfallos.json`. Pruebas: `fase2/origen/sucesion_test.go` y `fase2/dosfallos`. Qué comprueban y las corridas, en `docs/fase2/codigo.md`, «Dos fallos a la vez, corrida del 1 ene». Con palabras propias, en `docs/fase2/explicaciones.md`, «Tres orígenes: quién escribe cuando muere el que escribía».
+- Revisa a: «2026-12-21 — Un solo escritor: el respaldo no publica» y «2026-12-26 — Directorio propio de nodos vivos». Las dos siguen escritas, con una nota. Las configuraciones con `respaldo` se comportan igual que antes: sus pruebas no cambiaron y pasan.
+- Implementa: asistente de IA (Claude Code), en la rama `ending`, por encargo del equipo. Queda declarado en `ai_use.md`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — El nodo pegado al origen prueba todos los orígenes
+
+- Decisión: con `origenes`, el borde o la intermedia que pide al origen ya no tiene un primario y un respaldo fijos. Arma una lista (primero el último origen que dijo ser primario, después los que da el directorio, después los de la configuración) y hace un intento a cada uno, en orden, hasta que uno contesta `200`, `304` o `404`. El que no contesta queda apartado `ventana_primario_segundos`. Quien contesta dice su rol en `X-Rol`: si es el primario, la respuesta vale como la de `siguiente`; si no, vale como la del respaldo de antes, con las mismas protecciones (un `404` sin versión no borra la copia). Se agrega una: si un respaldo contesta una versión menor que la copia que se está revalidando, esa respuesta no se entrega ni se guarda y vale `STALE_LIMIT` con la copia propia (`respaldo_no_confirma`). Si todos están apartados se prueba uno solo.
+- Alternativas consideradas: preguntar primero al directorio quién es el primario y pedirle solo a él; pedir a los tres a la vez y quedarse con la versión mayor; dejar primario y respaldo fijos y agregar un tercer campo.
+- Por qué esta: el directorio tarda hasta un latido en enterarse y el intento con su plazo ya dice quién está vivo. Pedir a los tres triplica la carga del origen en cada miss, que es lo que la caché existe para evitar. Un campo más por cada origen no sirve cuando el primario cambia.
+- Qué no resuelve: durante el rato sin primario (hasta que otro asume) contestan respaldos: si el primario murió con una línea sin entregar, el borde sirve lo que tenga dentro de `STALE_LIMIT`. El plazo que espera el cliente crece: un intento por origen.
+- Dónde está en el código: `fase2/borde/origenes.go` (`pedirOrigenes`, `candidatos`, `recordarPrimario`), `fase2/borde/borde.go` (`pedirArriba`, `traer`), `fase2/config/config.go` (`esperaPegado`, `PlazoCliente`). Pruebas: `fase2/borde/origenes_test.go`. Con palabras propias: `docs/fase2/explicaciones.md`, «El borde prueba los orígenes uno por uno».
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — La intermedia deja de ser un punto único de fallo: `salto_al_origen`
+
+- Decisión: nueva clave `salto_al_origen`. En `true`, con `jerarquia`: (1) un borde que no recibe respuesta de la intermedia (timeout o nodo caído) lo anota, la aparta una ventana, anota `salta_al_origen` y hace él mismo el `GET` a los orígenes; mientras está apartada no le pide; pasada la ventana la prueba otra vez (`intermedia_de_vuelta`); (2) el origen, si la intermedia no recibe el aviso, avisa él mismo a cada borde (`aviso_directo`). Un `503 rechaza` de la intermedia es una respuesta y no dispara el salto. En `false`, que es el valor por defecto, todo sigue como el 17 dic.
+- Alternativas consideradas: una segunda intermedia; dejar la intermedia como estaba y declarar el límite; que el borde salte siempre, sin clave.
+- Por qué esta: con la intermedia caída los tres bordes se quedaban sin origen y, sin copia, rechazaban: un solo fallo tumbaba la lectura de archivos nuevos. Una segunda intermedia obliga a repartir los bordes y a avisar a las dos. El salto usa lo que el borde ya sabe hacer (pedir al origen) y solo cuando hace falta. Queda detrás de una clave porque cambia una decisión ya revisada y porque sin ella la prueba `TestIntermediaCaidaNoSaltaAlOrigen` sigue diciendo lo que decía.
+- Qué no resuelve: mientras la intermedia está caída se pierde lo que ella aportaba: cada borde le pide al origen por su cuenta. El borde necesita conocer a los orígenes (por el directorio o por la configuración).
+- Dónde está en el código: `fase2/borde/origenes.go` (`pedirConSalto`), `fase2/origen/origen.go` (`invalidar`, `avisarA`, `bordesDirectos`), `fase2/config/config.go` (`SaltoAlOrigen`, `PlazoCliente`). Pruebas: `TestSaltoAlOrigenSiLaIntermediaCalla`, `TestSinSaltoLaIntermediaCaidaEsRechaza`, `TestLaIntermediaQueRechazaNoDisparaElSalto` (`fase2/borde`), `TestAvisoDirectoSiLaIntermediaNoContesta` (`fase2/origen`). Con palabras propias: `docs/fase2/explicaciones.md`, «La intermedia ya no es un punto único de fallo».
+- Revisa a: «2026-12-17 — Caché intermedia: una `siguiente` por nodo», que sigue escrita con una nota.
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — La revalidación compara también el hash
+
+- Decisión: el borde manda, junto a `X-Version-Local`, el hash de su copia en `X-Hash-Local`. El origen (y la intermedia) contesta `304` solo si coinciden el número de versión y el hash. Si quien pregunta no manda el hash, vale el número solo, como antes.
+- Alternativas consideradas: comparar solo el número; meter el mandato en el número de versión; borrar todas las cachés cada vez que cambia el escritor.
+- Por qué esta: si cambia el escritor y al anterior le quedó una línea sin entregar, el nuevo puede publicar ese mismo número de versión con otro contenido. Con el número solo, el borde recibiría `304` y serviría para siempre el archivo descartado. El hash ya estaba en la copia del borde y en la tabla del origen: compararlo no cuesta otro viaje.
+- Qué no resuelve: un borde con una versión de número mayor que la del origen no la reemplaza (ver la entrada de la sucesión).
+- Dónde está en el código: `fase2/borde/borde.go` (`traer`, `servirCanal`), `fase2/borde/origenes.go` (`hashDeCopia`), `fase2/origen/origen.go` (`get`), `fase2/protocolo/protocolo.go` (`CabHashLocal`). Pruebas: `TestRevalidacionComparaElHash` (`fase2/origen`), `TestRevalidaConOtroHashBajaElArchivo` (`fase2/borde`).
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — Un cambio hecho a mano en el disco del primario se entrega como un `PUT`
+
+- Decisión: cuando el primario nota que un archivo de su carpeta cambió, apareció o desapareció sin pasar por un `PUT` (lo nota en el primer `GET` de ese nombre, o al arrancar), además de subir la versión y apuntar la línea, la entrega: la manda al respaldo y avisa a los bordes, igual que una publicación, y actualiza `indice.txt` si cambió la lista de nombres. Un archivo nuevo (versión 1) solo se replica: ningún borde puede tener copia. La entrega corre aparte del `GET` que lo notó, con su propio `pedido_id` (`disco-<seq>`) y el dato `visto_en=` con el pedido que lo encontró.
+- Alternativas consideradas: dejarlo como límite (observación 4 de F2-S24: la línea quedaba en la bitácora y el respaldo la recibía recién con el siguiente `PUT`, y los bordes con el TTL); un proceso que mire la carpeta cada tantos segundos; prohibir tocar la carpeta.
+- Por qué esta: en la exposición se va a modificar el origen a mano y mirar la réplica (casilla EXP-J09): el cambio tiene que verse sin esperar otro `PUT`. La línea ya existía; faltaba mandarla. No se agrega un vigilante de carpeta: el cambio se nota donde ya se notaba.
+- Qué no resuelve: un archivo cambiado a mano que nadie pide no se nota hasta que alguien lo pida o el proceso reinicie. Un cambio a mano en la carpeta de un respaldo no se propaga: su disco solo cambia por la réplica. Si el archivo cambia otra vez entre que se nota y se entrega, esa línea no viaja (`cambio_otra_vez`) y la siguiente lectura apunta la nueva.
+- Dónde está en el código: `fase2/origen/origen.go` (`apuntarCambioDeDisco`, `EntregarPendientes`, `entregar`, `get`), `fase2/origen/estado.go` (`escanear`), `fase2/cmd/origen` (entrega al arrancar). Pruebas: `TestCambioAManoLlegaAlRespaldoYALosBordes` (n = 2, 3 y 4 bordes) y `TestCambioConElProcesoCaidoSeEntregaAlArrancar`.
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — La demo solo usa una IP que puede marcar
+
+- Decisión: `fase2/demo` elige las IP de sus bordes entre `127.0.0.1`, las IP de las interfaces de la máquina (`transporte.IPsLocales`) y `127.0.0.2` y `127.0.0.3`. Una IP entra solo si se puede escuchar en ella y además marcarla desde la misma máquina.
+- Alternativas consideradas: seguir usando la IP con la que la máquina sale a internet; pedir que se apague la VPN; usar un puerto distinto por borde en la misma IP.
+- Por qué esta: con una VPN encendida, la IP de salida es la del túnel: se puede abrir un puerto en ella y no se puede marcar. El borde arrancaba ahí, el DNS daba esa IP y el lector nunca llegaba: fallaban los pasos 3 y 4. Un puerto distinto por borde no sirve: un registro A no lleva puerto.
+- Qué no resuelve: la demo necesita dos IP locales que se puedan marcar. En la laptop donde se probó, con la VPN encendida no se puede marcar ni la IP del wifi ni la del túnel, y macOS no trae `127.0.0.2`: queda una sola IP y la demo lo dice (`ErrUnaSolaIP`) en vez de fallar a medias. Con la VPN apagada, o con `sudo ifconfig lo0 alias 127.0.0.2`, corre. Esa corrida no se repitió hoy porque exige apagar la VPN o usar `sudo`.
+- Dónde está en el código: `fase2/demo/demo.go` (`elegirIPs`, `seAlcanza`), `fase2/transporte/transporte.go` (`IPsLocales`).
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — Tres de cada cosa en toda configuración, y una corrida que mata cada par
+
+- Decisión: toda configuración de ejemplo tiene al menos tres bordes y, si usa directorios, tres. `fase2/config.docker.ciudades.json` gana `borde-3`, en una tercera ciudad (`172.28.3.23`). `TestTodasLasConfiguracionesTienenTresBordes` lo exige. Se agrega `fase2/dosfallos` y `cmd/dosfallos`: levanta diez procesos (tres directorios, tres orígenes, la intermedia y tres bordes), mata cada par de tipos de nodo, comprueba que el lector no pierde ningún pedido y que se puede publicar, los revive y comprueba que la red queda como antes.
+- Alternativas consideradas: probar solo con pruebas de paquete; probar los 45 pares de nodos uno por uno; probar en Docker.
+- Por qué esta: el requisito es de la red entera, así que la prueba tiene que matar procesos de verdad. Los diez pares de tipos cubren todas las combinaciones sin repetir casos iguales. Docker no agrega nada a esta pregunta y hoy las imágenes base no están descargadas en la máquina.
+- Qué no resuelve: la corrida no corta la red entre nodos vivos (eso lo prueba `TestPrimarioViejoNoPisaAlNuevo` dentro del paquete) y no usa el DNS (con una sola IP, el lector toma los bordes del directorio). La corrida de dos ciudades en Docker no se repitió con tres bordes.
+- Dónde está en el código: `fase2/dosfallos/dosfallos.go`, `fase2/cmd/dosfallos`, `fase2/config/origenes_test.go`. La tabla de la corrida, en `docs/fase2/codigo.md`, «Dos fallos a la vez, corrida del 1 ene».
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — EXP-J01: qué muestra cada pantalla, quién habla con quién y qué no hace la página
+
+- Decisión: la página de la exposición es un proceso aparte, `cmd/panel`, que no es un nodo de la caché. Tiene seis pantallas:
+  1. **Orígenes**: por cada origen, su rol, su mandato, a quién sigue y cada archivo con versión y hash. Debajo, el formulario para agregar, modificar y eliminar.
+  2. **Cachés**: por cada borde y por la intermedia, los bytes ocupados y cada copia con versión, bytes, estado (fresca, obsoleta, invalidada o ausente), cuánto le falta para vencer y su puesto LRU.
+  3. **Directorios**: cada nodo vivo con rol, dirección, canal y mandato, y qué directorio lo ve.
+  4. **Lector**: pide un archivo por el nombre de la CDN y enseña el archivo, el resultado, quién lo entregó y el `pedido_id`.
+  5. **Historial**: las líneas de `logs/<nodo>.log` de todos los nodos; con un `pedido_id`, ese pedido de punta a punta.
+  6. **Nodos**: el comando para dar de alta un borde, si ya late, y el estado de la intermedia.
+- Quién habla con quién: la página habla con cada origen por su canal (`GET /_estado`), con el puerto HTTP del origen que escribe (`PUT` y `DELETE`), con cada borde y la intermedia por su canal (`GET /_copias`), con cada directorio por su canal (`GET /_nodos`) y con el DNS de la CDN y un borde cuando hace de lector. Lee los `.log` del disco. El navegador solo habla con la página.
+- Qué no hace la página: no es un proxy ni una caché. No guarda archivos. No está en el camino entre un lector y la CDN. No avisa a los bordes: el aviso sale del origen por el camino de siempre. No decide quién es el primario: lee el rol que cada origen dice. No arranca ni para procesos: da el comando. No escribe en el historial de ningún nodo.
+- El lector: abre el nombre de la CDN, como un navegador. Es el código de `fase2/cliente` con el resolutor de `fase2/dns`, igual que `cmd/cliente -dns`: pregunta el nombre, recibe las IP y pide a la primera. No elige borde ni lleva la lista. Anota sus propias líneas como el nodo `lector-panel`, como cualquier cliente. Además la pantalla deja el enlace `http://cdn.ejemplo.com/<archivo>` para abrirlo con el navegador cuando el DNS de la máquina es el de la CDN.
+- La intermedia: la de la exposición es la de F2-R22, un solo nivel. No se agregan capas encadenadas. Lo único que cambia respecto al 17 dic es `salto_al_origen`, decidido hoy en otra entrada.
+- Alternativas consideradas: poner las pantallas dentro de cada nodo (cada borde con su propia página); que la página pida los archivos al borde y se los pase al navegador; que la página lea los archivos del origen del disco en vez de preguntarle; una herramienta de línea de órdenes en vez de una página.
+- Por qué esta: una página por nodo obliga a abrir diez pestañas y no deja ver un pedido de punta a punta. Pasar los archivos por la página la convertiría en un proxy, que el curso prohíbe y que además escondería al borde. Leer el disco del origen no diría el rol ni el mandato, y en Docker la página no tiene ese disco. Una página se puede proyectar y el profesor ve el cambio mientras pasa.
+- Qué no resuelve: la página no tiene contraseña; es para la red de la exposición. No enseña gráficas ni mide tiempos (eso es la fase 3). El historial se ordena por la hora de cada línea, que no lleva fecha.
+- Dónde está en el código: `fase2/panel/panel.go` y `fase2/panel/pagina.html`; ejecutable `fase2/cmd/panel`. Mapa: `docs/fase2/codigo.md`, sección `fase2/panel`. Con palabras propias: `docs/fase2/explicaciones.md`, «La página de la exposición».
+- Implementa: asistente de IA (Claude Code), rama `ending`. La casilla es de los dos: falta que Rubén y Samy la lean y la acepten o la cambien.
+- Revisa: pendiente (Rubén y Samy).
+
+### 2027-01-01 — EXP-R01 y EXP-R03: las lecturas son rutas aparte y no dejan rastro
+
+- Decisión: dos rutas nuevas, las dos solo `GET`. `GET /_estado`, en el canal y en el puerto HTTP de cada origen, da nombre, rol, mandato, `seq`, a quién sigue, si está suspendido y la tabla de archivos con versión, hash y si existe. `GET /_copias`, en el canal de cada borde y de la intermedia, da la capacidad, lo ocupado, la política y cada copia con recurso, versión, bytes, hash, estado, segundos para vencer y puesto LRU, más a quién tiene apartado ese nodo. Ninguna de las dos escribe una línea en el historial, ni sube una versión, ni mueve el orden LRU, ni llama a otro nodo, ni manda los bytes de un archivo.
+- Alternativas consideradas: sacar esa información leyendo los `.log`; pedir cada archivo con un `GET` normal y mirar las cabeceras; leer `.estado.json` y el volumen del disco.
+- Por qué esta: un `GET` normal es un pedido: mueve el LRU, puede bajar el archivo de arriba y deja `hit` o `miss` en el historial, así que mirar cambiaría lo que se mira. Los `.log` dicen qué pasó y no qué hay ahora. El disco no existe para la página en Docker, y un borde sin volumen no tiene disco. `/_estado` ya existía desde hoy para la sucesión de orígenes: la lectura de EXP-R01 es esa misma ruta con la tabla.
+- Qué no resuelve: `/_copias` no se atiende en el puerto del lector, solo en el canal. No hay paginación: con miles de copias la respuesta sería grande; la red de la exposición tiene pocas.
+- Dónde está en el código: `fase2/borde/copias.go` (`RutaCopias`, `Copias`, `darCopias`) y su enganche en `Avisos` y `servirCanal` de `fase2/borde/borde.go`; `fase2/origen/sucesion.go` (`RutaEstado`, `darEstado`, `estadoActual`). Pruebas: `fase2/borde/copias_test.go` y `TestEstadoDiceRolYTabla`.
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Samy, según la casilla).
+
+### 2027-01-01 — EXP-R02, S01, S02 y S03: la página llama a lo que el nodo ya tiene
+
+- Decisión: publicar desde la página es mandar al origen el mismo `PUT` o `DELETE` que se le mandaría con `curl`, a su puerto HTTP, con un `pedido_id` nuevo. La página elige el origen que dice ser primario; si ninguno lo dice, el primero que contesta; y si ese contesta `403` señalando a otro (`X-Primario-Http`), lo repite allí una sola vez. Enseña lo que contestó el origen: versión, bordes avisados y réplica. La pantalla de directorios es `GET /_nodos` a cada directorio, sin juntar ni corregir: cada columna es lo que ese directorio ve. La de historial lee los `.log` y filtra por nodo y por `pedido_id`.
+- Alternativas consideradas: que la página avise ella a los bordes después del `PUT`; que la página reintente el `PUT` hasta que alguien lo acepte; un solo directorio «resumen» en vez de una columna por directorio.
+- Por qué esta: el aviso es trabajo del origen y la página no debe poder saltárselo. Un solo reintento, y solo hacia donde el propio origen señala, deja ver el `403` o el `503` cuando de verdad nadie puede publicar. Una columna por directorio deja ver que son tres procesos independientes y qué pasa cuando uno cae o todavía no ve a un nodo.
+- Qué no resuelve: la página publica hasta 8 MB; un archivo mayor se publica con `curl` contra el origen. El historial lee como mucho los últimos 2 MB de cada `.log`.
+- Dónde está en el código: `fase2/panel/panel.go` (`archivo`, `mandar`, `leerOrigenes`, `leerDirectorios`, `leer`, `LeerHistorial`). Pruebas: `fase2/panel/panel_test.go` y `fase2/expo/expo_test.go`.
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén y Samy, según cada casilla).
+
+### 2027-01-01 — EXP-S04 y EXP-S05: el alta de un borde y la intermedia se operan con lo que ya había
+
+- Decisión: dar de alta un borde no necesita código nuevo en los nodos. Desde el 26 dic un borde que no está en ningún JSON arranca con `-nombre`, `-direccion` y `-canal`, late y entra en la lista viva. Lo nuevo es que se ve y se opera: la página lo enseña con la marca «alta nueva», el guion de Docker tiene `alta` y `ciudad`, y `cmd/expo` tiene la orden `borde <nombre>`. La intermedia se arma con `jerarquia: true` en el JSON y un proceso `borde -nombre intermedia`; la red de la exposición la trae encendida, con `salto_al_origen`. La pantalla Nodos dice si está viva y a quién pide cada borde.
+- Alternativas consideradas: un botón en la página que arranque el contenedor; que el origen mande a los bordes vivos una orden de «cambia tu `siguiente`» para armar la intermedia sin reiniciar.
+- Por qué esta: un botón que arranque contenedores obliga a darle a la página el control de Docker, que es más poder del que necesita una página de demostración. Cambiar `siguiente` en caliente es un mecanismo nuevo de la caché que nadie pidió: `siguiente` se lee al arrancar, y así quedó decidido el 17 dic.
+- Qué no resuelve: la intermedia y el origen se enteran de un borde nuevo en su siguiente consulta al directorio: hasta un latido después (2 s). Un aviso que salga en ese rato no le llega a ese borde; lo cubre el TTL. Es el mismo límite que ya tenía un borde recién reiniciado. Apareció en la prueba: publicar 6 ms después del alta dejó al borde nuevo sin aviso. Armar o desarmar la intermedia sigue pidiendo reiniciar los bordes.
+- Dónde está en el código: `fase2/expo/expo.go` (`AgregarBorde`), `docker/expo.sh` (`alta`, `ciudad`), `fase2/panel/pagina.html` (pantalla Nodos). Prueba: `TestLaPaginaContraLaRedEntera`, con alta de 2, 3 y 4 bordes, y la intermedia caída y de vuelta.
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Rubén, según la casilla).
+
+### 2027-01-01 — EXP-R04 y EXP-R05: la imagen, el JSON y el guion de la red de exposición, y la misma red sin Docker
+
+- Decisión: la imagen trae ahora cinco binarios: `origen`, `borde`, `directorio`, `panel` y `cliente`. Un `docker run` sigue siendo un nodo. La red de la exposición tiene su JSON, `fase2/config.docker.expo.json`: tres orígenes, tres directorios con DNS, intermedia con salto, tres bordes en tres ciudades, volumen. `docker/expo.sh` escribe una vez cada `docker run`, `docker stop` y `docker start`. La receta y el guion de las pruebas manuales están en `docs/fase2/exposicion.md`. Además, `go run ./fase2/cmd/expo` levanta esa misma red en una máquina, sin Docker, con once procesos.
+- Alternativas consideradas: compose; reusar `config.docker.ciudades.json`; no tener versión sin Docker.
+- Por qué esta: compose quedó fuera desde F2-R15. `config.docker.ciudades.json` es la corrida de F2-J09 y se queda como está; la exposición necesita además tres orígenes, la intermedia y el salto. La versión sin Docker deja ensayar y, sobre todo, deja probar la página contra procesos de verdad en una prueba automática.
+- Qué no resuelve: **la parte de Docker no se corrió**. En la máquina donde se escribió no están las imágenes base `golang:1.22-alpine` y `alpine:3.20`. El `Dockerfile`, el JSON y el guion están escritos; el JSON carga y pasa su prueba; el guion pasa `sh -n`. Falta construir la imagen y repetir el guion. Sin Docker no hay ciudades, y el lector de la página usa el directorio en vez del DNS. El texto de EXP-J07 y EXP-J14 describe el comportamiento anterior a hoy (respaldo que nunca publica, borde que no salta): hay que cambiar ese texto o apagar esas dos claves para esas corridas.
+- Dónde está en el código: `Dockerfile`, `docker/entrada.sh`, `docker/expo.sh`, `fase2/config.docker.expo.json`, `fase2/expo/expo.go`, `fase2/cmd/expo`. Prueba del JSON: `TestConfiguracionDeLaExposicion`.
+- Implementa: asistente de IA (Claude Code), rama `ending`.
+- Revisa: pendiente (Samy, según las casillas).
 
