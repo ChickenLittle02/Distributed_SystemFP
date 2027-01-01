@@ -1060,6 +1060,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Revisa: Samy (pendiente)
 - Nota del 31 dic, más tarde: el diagrama y el informe finales van después de la entrega del 1 y antes de la exposición. Entrada «El diagrama y el informe finales van antes de la exposición». Las casillas son FIN-S01 y FIN-J01.
 - El 1 ene `config.docker.json` nombra el respaldo. La receta plana deja de ser origen y tres bordes sin ese proceso. Detalle en la entrada del 1 ene «config.docker.json nombra el respaldo».
+- Nota del 1 ene, más tarde: el código de la exposición se termina después de la fase 2 y antes de la fase 3. La fase 3 incluye ese código. Entrada «El código de la exposición se termina antes de la fase 3».
 
 ### 2026-12-31 — F2-S10: el diagrama nativo queda revisado, con dos observaciones
 
@@ -1103,6 +1104,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `schedule.md`, secciones «Código de la exposición», «Diagrama e informe finales» y «Demostración de la exposición», casillas FIN-S01 y FIN-J01. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El informe final incluye el código de la exposición».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+- Nota del 1 ene: el código de la exposición va antes de la fase 3. El diagrama y el informe finales van después de la fase 3. Entrada «El código de la exposición se termina antes de la fase 3».
 
 ### 2026-12-31 — F2-S12: el protocolo nativo queda revisado, con cuatro observaciones
 
@@ -1113,6 +1115,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 1. El código contrastado: `fase2/protocolo/protocolo.go`, `fase2/origen/origen.go`, `fase2/origen/replica.go` (`PonerseAlDia`, `unaPasada`), `fase2/borde/borde.go` (`pedirArriba`, `Avisos`), `fase2/directorio/servidor.go`, `fase2/dns/servidor.go`, `fase2/miembros/miembros.go`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El protocolo nativo tiene que nombrar cada conversación».
 - Implementa: Samy
 - Revisa: Rubén (31 dic)
+- Nota del 1 ene: re-revisada y cerrada. Entrada «F2-S12: las cuatro observaciones del protocolo quedan cerradas».
 
 ### 2026-12-31 — F2-S13: la identidad, el `pedido_id` y la lista quedan revisados, con tres observaciones
 
@@ -1123,6 +1126,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `docs/fase2/diseno-nativo.md`, sección 2. El código contrastado: `fase2/origen/estado.go`, `fase2/origen/origen.go` (`leer`, `servir`), `fase2/origen/replica.go` (`unaPasada`), `fase2/protocolo/protocolo.go` (`NuevoPedidoID`), `fase2/config/config.go` (`Validar`), `fase2/miembros/miembros.go`, `fase2/cmd/borde/main.go` (borde nuevo), `fase2/cmd/cliente/main.go` (`directorios`, `-dns`). El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «La lista y el `pedido_id` tienen que seguir al nodo que de verdad habla».
 - Implementa: Samy
 - Revisa: Rubén (31 dic)
+- Nota del 1 ene: re-revisada y cerrada. Entrada «F2-S13: las tres observaciones de la identidad y la lista quedan cerradas».
 
 ### 2026-12-31 — F2-S14: reintentos y duplicados quedan revisados, con tres observaciones
 
@@ -1153,6 +1157,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `fase2/dns`, `fase2/directorio`, `fase2/origen/indice.go`, `fase2/demo`, `fase2/cmd/demo`, `fase2/cmd/cliente` (`-dns`), `fase2/config.docker.ciudades.json`. Corrida: `docs/fase2/codigo.md`, «Revisión del 31 dic: F2-S19». Evidencia Docker: `logs/s19-31dic/`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El lector de la simulación abre el nombre, como un navegador».
 - Implementa: Samy
 - Revisa: Rubén (31 dic)
+- Nota del 1 ene: re-revisada y cerrada. Entrada «F2-S19: las tres observaciones del DNS quedan cerradas».
 
 ### 2026-12-31 — Prueba de agregar y quitar ciudades, si no complica de más
 
@@ -1163,6 +1168,7 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Dónde está: `schedule.md`, párrafo de las piezas opcionales, EXP-R05, EXP-J05 y EXP-J03. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Agregar y quitar una ciudad, si no complica de más».
 - Implementa: los dos, cuando llegue el código de la exposición
 - Revisa: el otro
+- Nota del 1 ene: EXP-J05 deja de ser opcional. Agregar y quitar ciudades entra en las pruebas manuales obligatorias del código de la exposición. Entrada «Las pruebas manuales de la exposición son obligatorias».
 
 ### 2026-12-31 — Observaciones de Rubén sobre el diseño, el diagrama y el DNS: qué cambió
 
@@ -1177,9 +1183,20 @@ Esta carpeta no repite la fase 1. Si un hecho ya está escrito allí, aquí va l
 - Alternativas consideradas: dejar las correcciones para FIN-S01 y FIN-J01; quitar `dns.Resolutor` y que la demo use un navegador; autenticar el latido con una clave compartida.
 - Por qué esta: el informe del 1 de enero describe este diseño, y F2-J08 pide las ocho secciones revisadas por los dos. El resolutor sirve para probar el camino sin navegador y con `pedido_id` propio, y Chromium ya cubrió el del lector. Autenticar el latido es una pieza nueva, y todo el canal va en claro por decisión.
 - Qué no resuelve: el modelo sigue suponiendo que los mensajes llegan de quien dicen. F2-S10, S12, S13, S14, S15 y S19 quedan en `[~]` hasta que Rubén las vuelva a revisar.
+- Nota del 1 ene, al cierre de esa re-revisión: F2-S19 quedó cerrada; F2-S10, S12, S13, S14 y S15 seguían pendientes en ese momento. F2-S10 se re-revisó y cerró más tarde ese día; S12, S13, S14 y S15 continúan pendientes. Entradas «F2-S19: las tres observaciones del DNS quedan cerradas» y «F2-S10: las dos observaciones del diagrama quedan cerradas». Más tarde ese mismo día se re-revisó y cerró F2-S12; S13, S14 y S15 continúan pendientes. Entrada «F2-S12: las cuatro observaciones del protocolo quedan cerradas». Más tarde aún se re-revisó y cerró F2-S13; S14 y S15 continúan pendientes. Entrada «F2-S13: las tres observaciones de la identidad y la lista quedan cerradas».
 - Dónde está: `docs/fase2/diseno-nativo.md` (secciones 1 a 4), `docs/fase2/diagrama.md`, `docs/fase2/codigo.md` (`fase2/dns`) y `schedule.md`.
 - Implementa: Samy
 - Revisa: Rubén (pendiente)
+- Nota del 1 ene: primero quedó re-revisada F2-S19; más tarde se re-revisó F2-S10. F2-S12 se re-revisó y cerró después ese mismo día. Más tarde aún se re-revisó y cerró F2-S13. F2-S14 y F2-S15 continúan pendientes. Entradas «F2-S12: las cuatro observaciones del protocolo quedan cerradas» y «F2-S13: las tres observaciones de la identidad y la lista quedan cerradas».
+
+### 2027-01-01 — F2-S10: las dos observaciones del diagrama quedan cerradas
+
+- Decisión: Rubén re-revisa F2-S10 y la cierra. En la corrida plana, las flechas `POST /_replica/<recurso>` del primario al respaldo y `GET /_bitacora` y `GET /<recurso>` del respaldo al primario terminan ahora en sus procesos correctos. El dibujo separado incluye los directorios, el DNS y el lector que abre el nombre; el texto identifica al lector como navegador o `cmd/cliente -dns`. En la jerarquía, la intermedia aparece pidiendo al respaldo cuando el primario no contesta. Las dos observaciones del 31 dic quedan atendidas. F2-S10 pasa a `[x]`.
+- Qué se comprobó: se leyó `docs/fase2/diagrama.md` completo y se contrastaron las direcciones de réplica y puesta al día con `fase2/origen/replica.go`, la selección de `siguiente` y destinatarios de avisos con `fase2/config/config.go`, y la ruta de respaldo de la intermedia con `fase2/borde/borde.go`. También se verificó que el dibujo separado nombra los procesos `cmd/directorio`, `cmd/cliente` y los tres directorios con DNS.
+- Qué queda como nota: los lectores aparecen identificados en el diagrama, pero no rodeados por cajas como los nodos; el propio texto dice que cada lector es un proceso. El `GET` al respaldo de la jerarquía sí aparece, rotulado y conectado. FIN-S01 seguirá siendo el diagrama final del sistema después de fase 3 y exposición; no es condición para cerrar este diagrama de la entrega.
+- Dónde está: `docs/fase2/diagrama.md`, `docs/fase2/codigo.md` («Re-revisión del 1 ene: F2-S10») y `schedule.md`, F2-S10.
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
 
 ### 2026-12-31 — Samy re-revisa los arreglos de Rubén del 30 y 31 dic
 
@@ -1309,3 +1326,55 @@ Quedan como nota, sin exigir cambio: la fila de historial no nombra `registro_fa
 - Dónde está en el código: `fase2/borde/borde.go` (`sueltas`, `bajada.soltada`, `aviso`, `guardar`, `noExiste`, `cerrarBajada`, `soltarAvisoSiPuede`). La prueba es `TestBajadaSueltaTrasExpulsionNoGuardaVersionVieja`, con n=2, 3 y 4 y m=4. `TestAvisoDuranteBajadaNoGuardaVersionVieja` y `TestPedidoTrasAvisoNoSeUneALaBajadaVieja` siguen pasando. Qué comprueba, y la corrida del 1 ene, está en `docs/fase2/codigo.md`, sección `fase2/borde`. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «La anotación del aviso se queda mientras la bajada suelta no vuelve».
 - Implementa: Rubén
 - Revisa: Samy (pendiente)
+
+### 2027-01-01 — El código de la exposición se termina antes de la fase 3
+
+- Decisión: el código de la exposición se termina después de la fase 2 y antes de la fase 3. Queda en `schedule.md`, sección «Código de la exposición — después de la fase 2, antes de la fase 3». La fase 3 mide, compara e informa el sistema con ese código adicional: lecturas, pantallas, logs, directorios, alta de un borde, armar la intermedia y la red de demostración. Las ocho fichas de fallo siguen. F3-J04 deja el código nuevo, después de ese cierre, solo en correcciones anotadas en la ficha. El diagrama y el informe finales van después de la fase 3 y antes de la demostración. F2-J13 sigue plana.
+- Alternativas consideradas: dejar el código de la exposición después de la entrega del 1 y después de la fase 3; meter ese código dentro de las casillas de la fase 2; hacer la fase 3 sobre el sistema del 25 y contar la exposición solo en el informe final.
+- Por qué esta: la campaña, la comparación y el informe tienen que hablar del sistema con el que se opera y se demuestra. Si la fase 3 se queda en el sistema del 25, las fichas y `docs/informe.md` no cubren las pantallas, el alta de un borde, la intermedia armada a mano ni la red de demostración. Terminar ese código antes deja a la fase 3 medir piezas que ya existen.
+- Qué no resuelve: no implementa todavía ninguna pantalla. No cierra las casillas `[~]` de la fase 2. No cambia F2-J13. No escribe todavía las fichas ni el informe de la fase 3.
+- Dónde está: `schedule.md`, secciones «Código de la exposición», «Fase 3 — Campaña, comparación e informe» y «Diagrama e informe finales». El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El código de la exposición se termina antes de la fase 3».
+- Implementa: Rubén
+- Revisa: Samy (pendiente)
+- Nota del 1 ene, más tarde: ese bloque incluye las pruebas manuales obligatorias EXP-J05–J15. Entrada «Las pruebas manuales de la exposición son obligatorias».
+
+### 2027-01-01 — Las pruebas manuales de la exposición son obligatorias
+
+- Decisión: el bloque «Código de la exposición — después de la fase 2, antes de la fase 3» incluye pruebas manuales obligatorias, casillas EXP-J05–J15. Cubren agregar y quitar ciudades, agregar y quitar nodos, apagar y levantar el origen y la réplica, modificar el origen y verlo en la réplica, y los demás casos ya probados que se enseñan a mano: publicar y leer por el nombre de la CDN, dos ciudades, borde caído e invalidación perdida, TTL, LRU y `STALE_LIMIT`, volumen e intermedia, varios pedidos a la vez y archivo grande. Cada corrida deja evidencia en `logs/` y se puede repetir delante de otra persona. EXP-J05 ya no se cierra con la nota de que no se pudo. El cierre de ese bloque pide esas casillas en `[x]`. La fase 3 empieza después.
+- Alternativas consideradas: dejar las pruebas manuales solo en EXP-J03, después del diagrama y del informe; dejar agregar y quitar ciudades como opcional; limitar la exposición a las pantallas, sin repetir a mano los casos ya probados.
+- Por qué esta: la exposición tiene que enseñar el funcionamiento. Esos casos ya están en las pruebas de la fase 2. Hacerlos a mano, con la red Docker y la página, deja ver al profesor qué se apagó, qué contestó y qué línea del historial lo muestra. Ponerlos en el código de la exposición, antes de la fase 3, deja a la campaña medir un sistema que ya se operó así.
+- Qué no resuelve: no corre todavía esas pruebas. No implementa las pantallas. No cierra las casillas `[~]` de la fase 2. El respaldo sigue sin publicar: con el primario apagado, `PUT` y `DELETE` dan `403`.
+- Dónde está: `schedule.md`, sección «Código de la exposición», casillas EXP-J05–J15, EXP-R05 y el cierre de ese bloque. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «Las pruebas manuales de la exposición se hacen a mano para enseñar el funcionamiento».
+- Implementa: Rubén
+- Revisa: Samy (pendiente)
+
+### 2027-01-01 — F2-S19: las tres observaciones del DNS quedan cerradas
+
+- Decisión: Rubén re-revisa F2-S19 y la cierra. El código del DNS no cambió desde la revisión del 31 dic. Sigue contestando `cdn.ejemplo.com` por UDP con todas las IP vivas, primero las de la red de quien pregunta, TTL de 1 s, y no reenvía bytes. Las tres observaciones de ese día quedan contestadas. `cliente -dns` y `cmd/demo` son herramientas de prueba: llevan `dns.Resolutor` y el selector. El lector es un navegador, que solo abre el nombre. El mapa de `fase2/dns` ya no dice «DNS mínimo». Donde la casilla dice «una sola IP» y «la lista de F2-J12», vale desde el 26 dic: todas las IP de los bordes vivos. F2-S19 queda en `[x]`.
+- Alternativas consideradas: dejarla en `[~]` porque el título de la casilla sigue diciendo «una sola IP»; volver a correr Docker y Chromium; exigir que `cmd/demo` deje de usar el resolutor.
+- Por qué esta: Samy no cambió el comportamiento, cambió el texto para que diga lo que el código ya hacía. El título viejo se queda, con la nota al lado: así se ve qué pedía la casilla y qué se aceptó el 31 dic. La corrida de Chromium del 31 dic sigue valiendo, porque `fase2/dns` no se tocó. `go test ./fase2/dns -race -count=1` del 1 ene sale `ok`. Quitar el resolutor de la demo quitaría el `pedido_id` de ese guion; el camino del usuario ya lo cubrió Chromium.
+- Qué no resuelve: no cierra F2-S10, F2-S12, F2-S13, F2-S14 ni F2-S15. No cierra F2-J08. No vuelve a levantar las dos ciudades. El dibujo nombra al navegador y a `cmd/cliente -dns` en la misma flecha; cuál de los dos es el lector de la simulación lo dice el mapa, no el dibujo.
+- Dónde está: `fase2/dns/servidor.go` (`Contestar`, `elegir`), `fase2/cmd/cliente` (`-dns`), `fase2/demo/demo.go` (`dns.Resolutor`). El mapa: `docs/fase2/codigo.md`, sección `fase2/dns` y «Re-revisión del 1 ene: F2-S19». La casilla: `schedule.md`, F2-S19. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El DNS de la CDN queda cerrado».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-S12: las cuatro observaciones del protocolo quedan cerradas
+
+- Decisión: Rubén re-revisa F2-S12 y la cierra. La sección 1 de `docs/fase2/diseno-nativo.md` nombra ya el `GET` al respaldo cuando el primario calla o está apartado, y el `GET /<recurso>` con el que el respaldo baja cada archivo después de `GET /_bitacora`. La regla del JSON nombra `/_bitacora`, el cuerpo y la respuesta de `/_latido`, y la respuesta de `/_nodos`. Las rutas internas son las cinco: `/_invalidar`, `/_replica`, `/_bitacora`, `/_latido` y `/_nodos`, cada una en el canal que la atiende. También están el `503` con `X-Resultado: rechaza` de la intermedia, el `500` del `PUT` si no se guarda `.estado.json`, y el `400` del aviso con `X-Version` ilegible. El código no cambió. F2-S12 queda en `[x]`.
+- Alternativas consideradas: dejarla en `[~]` porque algunas filas no listan todos los `400` y `500` del canal; reescribir la sección 1; exigir una corrida de código para cerrar un documento.
+- Por qué esta: Samy no cambió el comportamiento, cambió el texto para que diga lo que el código ya hacía. Quien lee solo la sección 1 ve ahora cada conversación que el 31 dic faltaba. Las notas que quedan no reabren esas cuatro observaciones: la fila de la réplica nombra el `400` del hash y no el de la línea mal formada, el `403` si el primario recibe una réplica, ni el `500` si no se pudo aplicar; `GET /_bitacora` da `400` si falta `X-Desde`; el `404` de la intermedia al borde de abajo no lleva `X-Version`; el DNS también acepta una pregunta de tipo cualquiera. Esta casilla revisa un documento: no se corrió código.
+- Qué no resuelve: no cierra F2-S13, F2-S14, F2-S15 ni F2-J08. No reescribe `docs/fase2/diseno-nativo.md`. Las secciones 2, 3 y 4 siguen pendientes de re-revisión.
+- Dónde está: `docs/fase2/diseno-nativo.md`, sección 1. El código contrastado: `fase2/borde/borde.go` (`pedirArriba`, `noExiste`, `siguienteRechazo`, `Avisos`, `Handler`, `Canal`), `fase2/origen/origen.go` (`get`, `put`, `delete`, `invalidar`, `Handler`), `fase2/origen/replica.go` (`CanalHandler`, `recibirLinea`, `darBitacora`, `unaPasada`), `fase2/origen/indice.go`, `fase2/directorio/servidor.go`, `fase2/dns/servidor.go`, `fase2/miembros/miembros.go`, `fase2/protocolo/protocolo.go`, y el arranque de `fase2/cmd/origen`, `fase2/cmd/borde` y `fase2/cmd/directorio`. El mapa: `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S12». La casilla: `schedule.md`, F2-S12. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «El protocolo nativo queda cerrado».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+
+### 2027-01-01 — F2-S13: las tres observaciones de la identidad y la lista quedan cerradas
+
+- Decisión: Rubén re-revisa F2-S13 y la cierra. La sección 2 de `docs/fase2/diseno-nativo.md` nombra ya el `GET` al respaldo con el mismo `pedido_id`, el `GET /_bitacora` y cada `GET /<recurso>` de la puesta al día con el `pedido_id` de la publicación, y la palabra `arranque` en la puesta al día del arranque. El latido y la consulta al directorio no llevan `pedido_id`. Sin `directorios`, añadir un borde es editar el JSON y reiniciar; con `directorios`, un borde que no está en ningún JSON arranca con `-nombre`, `-direccion` y `-canal`, se anuncia, y los demás lo ven en su siguiente latido. El cliente no se anuncia: `cmd/cliente` consulta `GET /_nodos` cada 2 s; con `-dns` pregunta el nombre de la CDN y no mira esa lista. El código no cambió. F2-S13 queda en `[x]`.
+- Alternativas consideradas: dejarla en `[~]` porque la frase «el respaldo copia la suya (sección 3)» apunta a reintentos; reescribir la sección 2; exigir una corrida de código para cerrar un documento.
+- Por qué esta: Samy no cambió el comportamiento, cambió el texto para que diga lo que el código ya hacía. Quien lee solo la sección 2 ve ahora el `pedido_id` hasta el respaldo y la puesta al día, el alta de un borde con directorio, y que el cliente consulta y no se anuncia. Las notas que quedan no reabren esas tres observaciones: si quien publica no manda `X-Pedido-Id`, el origen crea uno, y la sección ya lo dice; `cmd/directorio` lee por defecto `fase2/config.directorio.json`; un cambio de hash en disco sube la versión y no manda aviso, límite ya dejado en F2-S06; la cita «sección 3» de la copia de la versión es de la réplica de la sección 1. Esta casilla revisa un documento: no se corrió código.
+- Qué no resuelve: no cierra F2-S14, F2-S15 ni F2-J08. No reescribe `docs/fase2/diseno-nativo.md`. Las secciones 3 y 4 siguen pendientes de re-revisión.
+- Dónde está: `docs/fase2/diseno-nativo.md`, sección 2. El código contrastado: `fase2/origen/estado.go` (`escanear`), `fase2/origen/origen.go` (`leer`, `servir`, `get`), `fase2/origen/replica.go` (`unaPasada`, `PonerseAlDia`), `fase2/protocolo/protocolo.go` (`NuevoPedidoID`), `fase2/config/config.go` (`Validar`, `CadaLatido`, `Concesion`), `fase2/miembros/miembros.go`, `fase2/cliente/cliente.go` (`Pedir`), `fase2/dns/resolutor.go`, `fase2/borde/borde.go` (colapso), y el arranque de `fase2/cmd/origen`, `fase2/cmd/borde`, `fase2/cmd/cliente` y `fase2/cmd/directorio`. El mapa: `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S13». La casilla: `schedule.md`, F2-S13. El porqué, con palabras propias, está en `docs/fase2/explicaciones.md`, «La lista y el `pedido_id` quedan cerrados».
+- Implementa: Samy
+- Revisa: Rubén (1 ene)
+

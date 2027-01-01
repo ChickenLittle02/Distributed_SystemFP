@@ -2,7 +2,7 @@
 
 Notas para poder decir, con palabras propias, qué es el `canal` de un nodo, qué significa que los dos canales sean HTTP, cómo un mensaje viaja por `Pedir` / `Servir` sobre `transporte`, qué hacen las pruebas de `fase2/protocolo`, y cómo el origen numera, entrega y publica un archivo. Las revisiones de F2-S02 y F2-S04 (Rubén, 20 dic) usan este texto. El 21 dic se agregaron las notas de Go que hacen falta para leer el borde: pánico, `defer`, slice, `nil`, mapa y struct. El 22 dic se agregó la diferencia entre `:=` y `=`. El mismo día se agregó cuándo entra el colapso de la bajada, y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El 26 dic se agregó por qué las pruebas del mismo nombre ausente y de la bajada invalidada también frenan el origen. El mismo día se agregó por qué la anotación del aviso no baja de versión. El 22 dic se agregó por qué las marcas de ausencia vencidas se purgan al guardar o al volcar. El mismo día se agregó qué es `copias`, qué es una marca sin bytes, por qué ocupa 0 y por qué LRU no la sacaba. El mismo día se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, cuál era el problema, y los códigos HTTP de esta fase. El mismo día se agregó cómo quedó la reconciliación: baja el archivo y compara el hash. El mismo día se agregó qué es `volcar`, por qué hay que llamarlo, por qué un `hit` sin volcar deja mal quién sale primero si después hay que expulsar, y qué significa que `Pedir` saque una marca de ausencia vencida de memoria sin volcar. El mismo día se agregó cómo quedó el punto (2): el `hit` y esa marca llaman a `volcar`.
 
-El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El 30 dic se agregó que un mensaje ilegible no entra en esa regla. El mismo día se agregó que un `503 rechaza` de `siguiente` sí aplica el límite. El mismo día se agregó que al cargar el volumen se recalcula el hash, y que un `sirve_obsoleta` en la reconciliación no tira la copia. El mismo día se agregó que la sección 5 nombra hasta cuándo el primario está apartado. El mismo día se agregó que la sección 7 nombra la copia marcada, las cinco ramas y `respaldo_no_confirma`. El mismo día se agregó que la sección 8 separa el mensaje ilegible del aviso y el del `GET`. El 31 dic se agregó que F2-R17 nombra `arriba()`, prueba el `500` del primario y deja el límite de los 150 ms. El mismo día se agregó que la receta de Docker usa `config.docker.json` y nombra tres ejecutables. El mismo día se agregó que `Recibir` aparta el largo que anuncia el otro lado, y que esa reserva queda como límite. El mismo día se agregó que el aviso no anota un nombre nunca pedido, y que un `X-Version` ilegible no aplica. El mismo día se confirmó F2-S01: si el historial no puede escribir el `.log`, el fallo se ve. El mismo día se confirmó F2-S02: el HTTP de los dos canales, y que un puerto cerrado no reintenta. El mismo día se confirmó F2-S03: la tabla nativa cita el mapa de Ray y no lo copia. El mismo día se confirmó F2-S04: el origen HTTP, y que el `DELETE` de un archivo que no existe deja su línea. El mismo día se confirmó F2-S05: el navegador pide el archivo a un borde fijo. El mismo día se confirmó F2-S06: el aviso de invalidación, y que si el estado no se guarda el aviso sale igual. El mismo día se confirmó F2-S07: la revalidación por HTTP. El mismo día se confirmó F2-S08: el selector de fuente, y que el cliente no habla con el origen. El mismo día se confirmó F2-S09: las pruebas del origen. El mismo día se revisó F2-S10: el diagrama nativo. El mismo día se agregó que el diagrama y el informe finales muestran el sistema de después del 1 de enero. El mismo día, más tarde, se dejó escrito que esas dos piezas van antes de la exposición. El mismo día, más tarde aún, se dejó escrito que el informe final incluye el código de la exposición. El mismo día se revisó F2-S12: el protocolo de la sección 1. El mismo día se revisó F2-S13: la identidad, el `pedido_id` y la lista de la sección 2. El mismo día se revisó F2-S14: reintentos y duplicados de la sección 3. El mismo día se revisó F2-S15: aviso perdido, vuelta y confianza de la sección 4. El mismo día se revisó F2-S19: el DNS de la CDN, y el lector que abre el nombre como un navegador. El mismo día el tablero pide una prueba de agregar y quitar ciudades, si no complica de más. El mismo día se confirmó F2-S20: el navegador abre el nombre de la CDN, y el `hit` no llega al origen. El mismo día se confirmó F2-S21: varios bordes piden a la vez, y cada uno recibe el suyo. El mismo día se confirmó F2-S22: el respaldo es el mismo programa, y no publica. El 1 ene se llenó `config.docker.json` con el respaldo, y la receta plana de Docker levanta ese proceso. El mismo día se confirmó F2-S23: quien publica entrega la línea al respaldo. El mismo día se revisó F2-S24: la versión y la bitácora sobreviven al proceso. El mismo día se revisó F2-S11: las filas de Samy de la tabla nativa. El mismo día se confirmó F2-S16: el disclosure de la fase 2 nombra las dos herramientas. El mismo día se confirmó F2-J09: las dos ciudades en Docker, el `hit` no llega al origen, y al apagar un borde el pedido sale del otro. El mismo día se decidió que la anotación del aviso se queda mientras la bajada que él soltó no haya vuelto. El 30 dic se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18. El 26 dic se agregó cómo se levanta la topología de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se agregó F2-J01: un proceso manda una línea a otro y los dos la anotan. El mismo día se agregó por qué tres pruebas del colapso frenan el origen hasta ver a quien se une. El mismo día se agregó F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se agregó F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se agregó F2-J03: el texto congelado de invalidar y de revalidar, y la expulsión vista en el log. El mismo día se agregó qué significa que una invalidación perdida quede en el historial: las tres huellas, qué ve el origen por el socket y por qué existe `PerderAvisos`. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados.
+El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El 30 dic se agregó que un mensaje ilegible no entra en esa regla. El mismo día se agregó que un `503 rechaza` de `siguiente` sí aplica el límite. El mismo día se agregó que al cargar el volumen se recalcula el hash, y que un `sirve_obsoleta` en la reconciliación no tira la copia. El mismo día se agregó que la sección 5 nombra hasta cuándo el primario está apartado. El mismo día se agregó que la sección 7 nombra la copia marcada, las cinco ramas y `respaldo_no_confirma`. El mismo día se agregó que la sección 8 separa el mensaje ilegible del aviso y el del `GET`. El 31 dic se agregó que F2-R17 nombra `arriba()`, prueba el `500` del primario y deja el límite de los 150 ms. El mismo día se agregó que la receta de Docker usa `config.docker.json` y nombra tres ejecutables. El mismo día se agregó que `Recibir` aparta el largo que anuncia el otro lado, y que esa reserva queda como límite. El mismo día se agregó que el aviso no anota un nombre nunca pedido, y que un `X-Version` ilegible no aplica. El mismo día se confirmó F2-S01: si el historial no puede escribir el `.log`, el fallo se ve. El mismo día se confirmó F2-S02: el HTTP de los dos canales, y que un puerto cerrado no reintenta. El mismo día se confirmó F2-S03: la tabla nativa cita el mapa de Ray y no lo copia. El mismo día se confirmó F2-S04: el origen HTTP, y que el `DELETE` de un archivo que no existe deja su línea. El mismo día se confirmó F2-S05: el navegador pide el archivo a un borde fijo. El mismo día se confirmó F2-S06: el aviso de invalidación, y que si el estado no se guarda el aviso sale igual. El mismo día se confirmó F2-S07: la revalidación por HTTP. El mismo día se confirmó F2-S08: el selector de fuente, y que el cliente no habla con el origen. El mismo día se confirmó F2-S09: las pruebas del origen. El mismo día se revisó F2-S10: el diagrama nativo. El mismo día se agregó que el diagrama y el informe finales muestran el sistema de después del 1 de enero. El mismo día, más tarde, se dejó escrito que esas dos piezas van antes de la exposición. El mismo día, más tarde aún, se dejó escrito que el informe final incluye el código de la exposición. El mismo día se revisó F2-S12: el protocolo de la sección 1. El 1 ene se re-revisó esa casilla: las cuatro observaciones quedan cerradas. El mismo día se revisó F2-S13: la identidad, el `pedido_id` y la lista de la sección 2. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día se revisó F2-S14: reintentos y duplicados de la sección 3. El mismo día se revisó F2-S15: aviso perdido, vuelta y confianza de la sección 4. El mismo día se revisó F2-S19: el DNS de la CDN, y el lector que abre el nombre como un navegador. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día el tablero pide una prueba de agregar y quitar ciudades, si no complica de más. El mismo día se confirmó F2-S20: el navegador abre el nombre de la CDN, y el `hit` no llega al origen. El mismo día se confirmó F2-S21: varios bordes piden a la vez, y cada uno recibe el suyo. El mismo día se confirmó F2-S22: el respaldo es el mismo programa, y no publica. El 1 ene se llenó `config.docker.json` con el respaldo, y la receta plana de Docker levanta ese proceso. El mismo día se confirmó F2-S23: quien publica entrega la línea al respaldo. El mismo día se revisó F2-S24: la versión y la bitácora sobreviven al proceso. El mismo día se revisó F2-S11: las filas de Samy de la tabla nativa. El mismo día se confirmó F2-S16: el disclosure de la fase 2 nombra las dos herramientas. El mismo día se confirmó F2-J09: las dos ciudades en Docker, el `hit` no llega al origen, y al apagar un borde el pedido sale del otro. El mismo día se decidió que la anotación del aviso se queda mientras la bajada que él soltó no haya vuelto. El 30 dic se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18. El 26 dic se agregó cómo se levanta la topología de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se agregó F2-J01: un proceso manda una línea a otro y los dos la anotan. El mismo día se agregó por qué tres pruebas del colapso frenan el origen hasta ver a quien se une. El mismo día se agregó F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se agregó F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se agregó F2-J03: el texto congelado de invalidar y de revalidar, y la expulsión vista en el log. El mismo día se agregó qué significa que una invalidación perdida quede en el historial: las tres huellas, qué ve el origen por el socket y por qué existe `PerderAvisos`. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados.
 
 La fase 1 no se describe aquí. Sus notas están en `docs/explicaciones.md`. El mapa del código nativo es `docs/fase2/codigo.md`. Las decisiones son `docs/fase2/decisiones.md`.
 
@@ -1139,7 +1139,7 @@ Para la exposición sí hace falta operar la red a mano: publicar, tumbar un bor
 
 Ese trabajo no entra en la entrega del 1. Queda en `schedule.md`, sin fecha: empieza cuando la entrega ya está preparada, y se hace lo antes posible.
 
-La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «La exposición de la red en Docker queda para después de la entrega del 1 de enero».
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «La exposición de la red en Docker queda para después de la entrega del 1 de enero». Ese orden cambió el 1 ene: el código de la exposición se termina antes de la fase 3. Ver «El código de la exposición se termina antes de la fase 3».
 
 ## El diagrama nativo tiene que mostrar quién habla con el respaldo
 
@@ -1181,7 +1181,17 @@ El informe final no se queda en lo del 1. Cuenta el DNS y el directorio, la inte
 
 Eso se escribe cuando el código de la exposición ya está, y antes de la demostración. Así el informe habla de piezas que ya existen.
 
-La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «El informe final incluye el código de la exposición».
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «El informe final incluye el código de la exposición». Ese orden cambió el 1 ene: ver la nota siguiente.
+
+## El código de la exposición se termina antes de la fase 3
+
+El código de la exposición se escribe después de la fase 2. Pantallas, lecturas, logs, alta de un borde, armar la intermedia, red de demostración.
+
+La fase 3 empieza cuando ese código ya está. La campaña, la comparación y el informe miden y cuentan ese sistema, con esas piezas. Las ocho fichas de fallo siguen. El diagrama y el informe finales van después de la fase 3, y antes de la demostración.
+
+Ese bloque incluye también las pruebas manuales. Ver «Las pruebas manuales de la exposición se hacen a mano para enseñar el funcionamiento».
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 1 ene «El código de la exposición se termina antes de la fase 3».
 
 ## El protocolo nativo tiene que nombrar cada conversación
 
@@ -1193,7 +1203,17 @@ Hay conversaciones que el código sí hace y esa lista no nombra. Si el primario
 
 Por eso F2-S12 sigue abierta. Quien escribió la sección decide si añade esas filas y corrige esas dos reglas.
 
-La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S12: el protocolo nativo queda revisado, con cuatro observaciones».
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S12: el protocolo nativo queda revisado, con cuatro observaciones». El 31 dic, más tarde, Samy añadió esas filas y corrigió esas dos reglas. El 1 ene Rubén las re-revisó: «El protocolo nativo queda cerrado».
+
+## El protocolo nativo queda cerrado
+
+El 1 ene volví a leer la sección 1. El código no se tocó. Si el primario calla, el nodo pegado al origen manda el mismo `GET` al respaldo. Después de pedir la bitácora, el respaldo baja cada archivo con `GET /<recurso>` al primario: la bitácora no lleva bytes. El latido y `GET /_nodos` contestan JSON, igual que `/_bitacora`. Las rutas internas son cinco: `/_invalidar`, `/_replica`, `/_bitacora`, `/_latido` y `/_nodos`. Cada una vive en el canal que la atiende.
+
+También están las tres notas del 31 dic. Si la intermedia no tiene nada que entregar, contesta `503` con `rechaza`. Si el `PUT` no puede guardar `.estado.json`, quien publicó recibe `500` y el aviso sale igual. Un aviso con `X-Version` ilegible responde `400` y no se aplica.
+
+Quedan notas que no reabren la casilla. La réplica puede responder `400`, `403` o `500` por otras causas. La bitácora pide `X-Desde`. El `404` de la intermedia no lleva la versión del borrado. El DNS acepta también una pregunta de tipo cualquiera.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 1 ene «F2-S12: las cuatro observaciones del protocolo quedan cerradas». Lo que se leyó está en `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S12».
 
 ## La lista y el `pedido_id` tienen que seguir al nodo que de verdad habla
 
@@ -1207,7 +1227,17 @@ Hay tres cosas que el código sí hace y esa sección no nombra. Si el primario 
 
 Por eso F2-S13 sigue abierta. Quien escribió la sección decide si completa el recorrido, el alta de un borde y el papel del cliente.
 
-La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S13: la identidad, el `pedido_id` y la lista quedan revisados, con tres observaciones».
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S13: la identidad, el `pedido_id` y la lista quedan revisados, con tres observaciones». El 31 dic, más tarde, Samy completó ese recorrido, el alta de un borde y el papel del cliente. El 1 ene Rubén las re-revisó: «La lista y el `pedido_id` quedan cerrados».
+
+## La lista y el `pedido_id` quedan cerrados
+
+El 1 ene volví a leer la sección 2. El código no se tocó. Si el primario calla, el `GET` al respaldo lleva el mismo `pedido_id`. Si una línea llega al respaldo con hueco, `GET /_bitacora` y cada `GET /<recurso>` de esa puesta al día llevan el `pedido_id` de la publicación. La del arranque lleva la palabra `arranque`. El latido y la consulta al directorio no llevan `pedido_id`.
+
+Sin `directorios`, añadir un borde es editar el JSON y reiniciar. Con `directorios`, un borde que no está en ningún JSON arranca con `-nombre`, `-direccion` y `-canal`, se anuncia, y los demás lo ven en su siguiente latido. El cliente no se anuncia: `cmd/cliente` consulta `GET /_nodos` cada 2 s. Con `-dns` pregunta el nombre de la CDN y no mira esa lista.
+
+Quedan notas que no reabren la casilla. Quien publica sin `X-Pedido-Id` recibe uno del origen. `cmd/directorio` lee por defecto `fase2/config.directorio.json`. Un cambio de hash en disco sube la versión y no manda aviso: es el límite de F2-S06. La frase «el respaldo copia la suya (sección 3)» apunta a la réplica de la sección 1.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 1 ene «F2-S13: las tres observaciones de la identidad y la lista quedan cerradas». Lo que se leyó está en `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S13».
 
 ## Reintentar no es siempre cambiar de destino
 
@@ -1243,6 +1273,16 @@ El DNS de este proyecto hace lo de un DNS de caché: todas las IP vivas, primero
 
 La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «F2-S19: el DNS, el directorio, `indice.txt` y la demo quedan revisados, con tres observaciones».
 
+## El DNS de la CDN queda cerrado
+
+El 1 ene volví a mirar las tres cosas que el 31 dejé abiertas. El código no se tocó. El directorio sigue contestando el nombre `cdn.ejemplo.com` con las IP de los bordes que están latiendo. Primero va la de la misma red. El archivo no viaja por esa respuesta.
+
+`cliente -dns` y la demo siguen siendo para probar. Los dos preguntan el nombre con código nuestro y eligen un borde. Un usuario no lleva ese código: abre el nombre en el navegador, y el navegador conecta. Eso ya se vio el 31 con Chromium. Hoy corrí otra vez las pruebas del DNS, y pasan.
+
+La casilla, arriba, sigue diciendo «una sola IP» y «la lista de F2-J12». Al lado dice, desde el 26, que en realidad van todas las IP de los bordes vivos. Esa nota es la que vale. El mapa ya no llama a esto «DNS mínimo».
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 1 ene «F2-S19: las tres observaciones del DNS quedan cerradas». La corrida está en `docs/fase2/codigo.md`, «Re-revisión del 1 ene: F2-S19».
+
 ## Agregar y quitar una ciudad, si no complica de más
 
 Hoy la red de dos ciudades tiene dos `/24`: cada uno es una ciudad, con su borde. El DNS mira ese prefijo. El directorio ya deja entrar un borde nuevo que late, sin editar la lista de los demás.
@@ -1251,7 +1291,19 @@ Cuando se armen las pruebas opcionales y las pruebas a mano, el tablero pide una
 
 Si eso se puede hacer con un `docker run` más y no complica la receta, entra en EXP-J05. Si no, se deja escrito por qué.
 
-La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «Prueba de agregar y quitar ciudades, si no complica de más».
+La decisión está en `docs/fase2/decisiones.md`, entrada del 31 dic «Prueba de agregar y quitar ciudades, si no complica de más». El 1 ene esa prueba deja de ser opcional: ver «Las pruebas manuales de la exposición se hacen a mano para enseñar el funcionamiento».
+
+## Las pruebas manuales de la exposición se hacen a mano para enseñar el funcionamiento
+
+El código de la exposición no se queda en las pantallas. Hay que operar la red a mano y enseñar lo que ya se probó.
+
+Se agrega y se quita una ciudad. Se agrega y se quita un nodo. Se apaga el origen y se vuelve a levantar. Se apaga la réplica y se vuelve a levantar. Se modifica el origen y se mira la réplica. Encima van los casos que ya estaban en las pruebas: publicar y pedir por el nombre de la CDN, las dos ciudades, un borde caído, TTL, LRU, `STALE_LIMIT`, volumen, intermedia, varios pedidos a la vez y un archivo grande.
+
+Cada corrida deja `logs/`. El lector abre `http://cdn.ejemplo.com/<recurso>`. Con el primario apagado, el respaldo sigue sin publicar: `PUT` y `DELETE` dan `403`, y la lectura sí puede salir de la réplica.
+
+Esas casillas son EXP-J05–J15. El bloque del código de la exposición no cierra sin ellas.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada del 1 ene «Las pruebas manuales de la exposición son obligatorias».
 
 ## El navegador abre el nombre de la CDN
 
