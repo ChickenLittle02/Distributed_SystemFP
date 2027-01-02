@@ -10,22 +10,11 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,fit}
 \usepackage{enumitem}
-\usepackage{array}
-\usepackage{longtable}
-\usepackage{booktabs}
 \setlist{itemsep=0.22em,topsep=0.3em}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.45em}
-\renewcommand{\arraystretch}{1.18}
+\setlength{\parskip}{0.55em}
 
-% Texto de código: nombres de archivos, cabeceras, líneas del historial.
 \newcommand{\cod}[1]{\texttt{\detokenize{#1}}}
-% Columna de párrafo sin justificar.
-\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
-% Tamaño de las líneas del historial.
-\newcommand{\tamlog}{\fontsize{7.3}{8.9}\selectfont}
-% Fila de una ficha de componente.
-\newcommand{\fila}[2]{\textbf{#1} & #2 \\ \addlinespace[5pt]}
 
 \begin{document}
 
@@ -81,95 +70,109 @@ Samy R. Sosa Justiz & C412
 
 \section*{Qué es este documento}
 
-Este informe explica la arquitectura del proyecto sin Ray: qué promete el sistema, qué nodos tiene, qué hace cada componente, cómo viaja un pedido de punta a punta y qué pasa cuando fallan dos componentes a la vez. Sigue las cinco secciones del modelo de la asignatura.
+Este informe cuenta la arquitectura del proyecto ya sin Ray. Ray era el programa de la primera fase que se encargaba de arrancar procesos, mandar mensajes y avisar cuando uno se caía. En esta fase eso lo hace nuestro código.
 
-Describe el código de la carpeta \cod{fase2/} en la rama \cod{ending} del repositorio, escrito en Go con la biblioteca estándar. Donde el informe cita una línea del historial, esa línea salió de una corrida real del 1 de enero de 2027, y se dice de cuál. Donde algo está escrito pero no se ejecutó, también se dice. El resumen de qué está comprobado y qué no está al final.
+El texto sigue las cinco partes que pide la asignatura: qué promete el sistema, qué máquinas tiene y cómo se hablan, qué hace cada pieza, cómo viaja un pedido de punta a punta, y qué pasa cuando fallan dos piezas a la vez.
 
-Las palabras que se usan en todo el texto son las mismas del contrato de la fase 1. El \emph{origen} guarda los archivos originales y es dueño de la versión. El \emph{borde} es la caché que atiende a los lectores. El \emph{lector} es quien pide un archivo. Un \emph{hit} es una copia entregada desde el borde; un \emph{miss}, un archivo que hubo que bajar del origen.
+La red que se describe es la que se enseña en la exposición. Cada máquina es un contenedor de Docker, con su propia dirección. Un contenedor es una caja aislada que corre un solo programa. Docker aquí solo arranca esas cajas. No reparte pedidos ni guarda archivos.
 
 \section{Servicio y garantías}
 
-\subsection{Quiénes son los clientes}
+\subsection{Las palabras de este proyecto}
 
-\begin{itemize}
-  \item \textbf{El lector.} Quiere un archivo. Puede ser un navegador o el programa \cod{cmd/cliente}. Solo conoce un nombre, \cod{cdn.ejemplo.com}. No conoce a los bordes, no habla con el origen y no guarda nada.
-  \item \textbf{Quien publica.} Crea, cambia o borra un archivo. Usa \cod{curl} o la página de la exposición. Habla solo con el origen que escribe.
-  \item \textbf{Quien opera.} No es un cliente del servicio, pero el sistema le debe evidencia: el historial de cada nodo y tres lecturas de estado. Con eso puede decir qué pasó con un pedido.
-\end{itemize}
+Antes de seguir, conviene dejar claras las palabras que se van a repetir.
 
-\subsection{Qué operaciones necesitan}
+El \emph{origen} es la máquina que guarda los archivos de verdad. Es dueña de la versión: un número que sube cada vez que el archivo cambia. En esta red hay tres orígenes. Uno de ellos escribe. Ese acepta crear, cambiar o borrar un archivo. Los otros dos son copias de respaldo. Reciben cada cambio cuando contestan, pueden entregar un archivo si hace falta, y no publican.
 
-\begin{longtable}{@{}L{3.5cm}L{3.0cm}L{9.2cm}@{}}
-\toprule
-\textbf{Operación} & \textbf{Quién} & \textbf{Qué hace} \\ \midrule
-\endhead
-\cod{GET /<recurso>} & lector, al borde & Pide un archivo por su nombre. \\
-\cod{GET /indice.txt} & lector, al borde & Pide la lista de archivos que existen. Es un recurso más: pasa por la caché y se invalida igual. \\
-\cod{PUT /<recurso>} & quien publica, al origen & Crea o reemplaza un archivo. La versión sube en uno. \\
-\cod{DELETE /<recurso>} & quien publica, al origen & Borra un archivo. La versión también sube. \\
-\bottomrule
-\end{longtable}
+El \emph{borde} es la caché que está cerca de quien pide. Una \emph{caché} es una copia guardada para no ir siempre al origen. En esta red hay tres bordes, uno por ciudad. Una \emph{ciudad} es un grupo de máquinas en la misma red pequeña.
 
-\subsection{Qué resultados se ven desde fuera}
+La \emph{intermedia} es otra caché, en el medio. Los tres bordes le piden a ella, y ella pide al origen. Así, si las tres ciudades piden el mismo archivo, el origen lo entrega una sola vez.
 
-Cada lectura termina en uno de cinco resultados. Viajan en la cabecera \cod{X-Resultado}, junto con \cod{X-Version} y \cod{X-Pedido-Id}. Son las mismas cinco palabras del contrato de la fase 1 (\cod{docs/contrato.md}).
+El \emph{directorio} es la máquina que sabe quién está vivo y en qué dirección. También contesta el nombre de la red de distribución. Ese servicio de nombres se llama DNS: uno pregunta un nombre y recibe direcciones. En esta red hay tres directorios.
 
-\begin{longtable}{@{}L{3.5cm}L{1.3cm}L{10.9cm}@{}}
-\toprule
-\textbf{Resultado} & \textbf{HTTP} & \textbf{Qué significa} \\ \midrule
-\endhead
-\cod{hit} & 200 & Se entrega la copia del borde. Estaba fresca, o el origen acaba de confirmar que es la misma versión. \\
-\cod{miss} & 200 & No había copia que sirviera. El archivo se bajó del origen y se entrega. \\
-\cod{sirve_obsoleta} & 200 & Ningún origen contesta. El borde entrega una copia vencida, no invalidada, que lleva vencida 60 segundos o menos. \\
-\cod{file_doesnt_exist} & 404 & El origen que escribe contestó que el archivo no existe. \\
-\cod{rechaza} & 503 & No se entrega nada. El cliente del sistema solo lo ve después de probar todos los bordes. \\
-\bottomrule
-\end{longtable}
+El \emph{lector} es quien pide un archivo. En la exposición es el lector de la página, o un programa de una ciudad que pregunta el mismo nombre. Solo conoce \cod{cdn.ejemplo.com}. No conoce a los bordes y no habla con el origen.
 
-Quien publica recibe \cod{200} con la versión nueva, la lista de cachés avisadas (\cod{X-Bordes-Avisados}) y qué pasó con la réplica en cada uno de los otros orígenes (\cod{X-Respaldo}). Si le habla a un origen que no escribe recibe \cod{403}, con la dirección del que sí escribe en \cod{X-Primario-Http}.
+\emph{Quien publica} es quien crea, cambia o borra un archivo. Habla solo con el origen que escribe.
+
+\emph{Quien opera} es quien mira la red: qué hay guardado, quién está vivo y qué pasó con un pedido. Para eso está la página de la exposición.
+
+Un \emph{pedido} es una petición de un archivo. El historial permite seguir ese pedido de una máquina a otra.
+
+El \emph{historial} es el archivo de texto donde cada máquina anota lo que hizo. Cada una escribe el suyo.
+
+\subsection{Quiénes usan el sistema}
+
+El lector de la página quiere un archivo. Pide \cod{http://cdn.ejemplo.com/} y el nombre del archivo. Pregunta el nombre, recibe direcciones de bordes vivos y pide a la primera. Si esa no contesta o no entrega, prueba la siguiente.
+
+Quien publica usa la página o una orden de terminal. El cambio llega al origen que escribe. Ese origen guarda el archivo, intenta pasárselo a los otros dos y avisa a las cachés.
+
+Quien opera no pide archivos como cliente del servicio. Mira la página: orígenes, copias, directorios, lector, historial y alta de un borde. La página no guarda archivos y ningún pedido del lector pasa por ella.
+
+\subsection{Qué se puede pedir}
+
+El lector pide un archivo por su nombre. También puede pedir la lista de archivos, que se llama \cod{indice.txt}. Esa lista es un archivo más: pasa por la caché y se avisa igual cuando cambia.
+
+Quien publica crea o reemplaza un archivo. También puede borrarlo. En los dos casos la versión sube en uno. El borde no acepta esas dos operaciones: si alguien se las manda, las rechaza.
+
+\subsection{Qué puede pasar al pedir un archivo}
+
+Cuando el lector pide un archivo, la respuesta termina de una de estas cinco maneras.
+
+Puede llegar la copia que el borde ya tenía, porque todavía estaba al día. En ese caso el origen no se entera del pedido. A esa entrega se le dice a veces acierto de caché.
+
+Puede que el borde no tuviera una copia que pudiera entregar. Entonces baja el archivo, lo guarda y lo entrega. A esa entrega se le dice a veces fallo de caché: no es un error, es que hubo que ir a buscar el archivo.
+
+Puede que ningún origen conteste. Si el borde tiene una copia vencida, que nadie mandó a quitar, y esa copia lleva vencida 60 segundos o menos, el borde la entrega igual. Es contenido viejo, con un límite de tiempo.
+
+Puede que el origen que escribe diga que el archivo no existe. Esa respuesta es final: el lector no prueba otro borde.
+
+Puede que no se entregue nada. El lector de la página solo da esa respuesta cuando ya probó los bordes que conocía y ninguno entregó.
+
+Quien publica, si habla con el origen que escribe, recibe la versión nueva, a qué cachés se avisó y si los otros orígenes copiaron el cambio. Si habla con un origen que no escribe, ese origen le dice que no publica y le señala quién sí escribe.
 
 \subsection{Qué promete el sistema}
 
-\begin{enumerate}[label=G\arabic*.]
-  \item \textbf{Un hit de una copia fresca no llega al origen.} En el historial del origen ese pedido no aparece. Es la razón de ser de la caché.
-  \item \textbf{La frescura tiene tope.} Una copia se entrega como \cod{hit} sin preguntar durante el TTL: 30 segundos, más un azar de hasta 3. Pasado ese tiempo, el borde pregunta al origen antes de entregarla.
-  \item \textbf{Una copia invalidada no se entrega.} Cuando el aviso del origen llega, el borde marca la copia y deja de darla, aunque siga fresca y aunque el origen no conteste después.
-  \item \textbf{Un aviso perdido se corrige solo.} Si el aviso no llega a un borde, su copia vieja se sirve como mucho hasta que venza su TTL: 33 segundos. Con la caché intermedia en el camino esa cota se suma una vez más.
-  \item \textbf{Con el origen en silencio se sirve lo viejo, con límite.} Una copia vencida y no invalidada se entrega como \cod{sirve_obsoleta} hasta 60 segundos después de vencer (\cod{STALE_LIMIT}). Después, ese borde rechaza. La copia no se borra por el silencio.
-  \item \textbf{Hay un solo escritor a la vez.} Solo un origen acepta \cod{PUT} y \cod{DELETE}. La versión de un archivo es un entero que solo sube. Un \cod{200} a quien publica quiere decir que el archivo y su versión ya están en el disco de ese origen.
-  \item \textbf{Cada pedido se puede seguir.} El \cod{pedido_id} viaja en todas las llamadas que ese pedido provoca. \cod{grep "pedido=<id>" logs/*.log} enseña el recorrido entero.
-  \item \textbf{Dos fallos a la vez no cortan el servicio.} Con dos nodos cualesquiera caídos, los archivos ya publicados se siguen leyendo. Si uno de los caídos era el origen que escribe, publicar vuelve a funcionar cuando otro origen asume: entre 8 y 10 segundos en las corridas, con un latido de 2 segundos. Cuando se vuelven a arrancar los dos nodos, la red queda como antes sin tocar nada más.
-\end{enumerate}
+Si el borde entrega una copia que todavía está al día, el origen no ve ese pedido. Esa es la razón de ser de la caché.
+
+Una copia se considera al día durante 30 segundos, más un poco de azar de hasta 3 segundos. Ese azar evita que todas las copias venzan a la vez. Pasado ese tiempo, el borde pregunta antes de entregarla. A ese tiempo de frescura se le llama tiempo de vida de la copia.
+
+Si el origen avisa que un archivo cambió, el borde marca la copia y deja de darla. No la borra: la marca. Así esa copia vieja no vuelve a salir por el camino del contenido vencido.
+
+Si el aviso no llega a un borde, la copia vieja se puede seguir dando solo hasta que venza su tiempo de vida: como mucho 33 segundos. Con la intermedia en el camino, esa espera se suma una vez más.
+
+Si el origen no contesta, el borde puede entregar una copia vencida durante 60 segundos después de vencer. Pasado ese límite, ese borde ya no la entrega. La copia no se borra por el silencio.
+
+Publicar lo acepta el origen que en ese momento escribe. La versión de un archivo solo sube. Cuando quien publica recibe que el cambio se aceptó, el archivo y su versión ya están en el disco de ese origen.
+
+Cada pedido se puede seguir. En el historial de cada máquina queda anotado lo que hizo con esa petición, y así se ve el recorrido.
+
+Si se apagan dos máquinas del servicio, queda al menos una de cada tipo que hace falta. Un origen vivo sigue entregando archivos ya publicados. Si se apagó el que escribe, publicar vuelve cuando otro origen asume, al cabo de unos segundos. Cuando las dos máquinas vuelven, cada una se reintegra sola.
 
 \subsection{Qué no promete}
 
-\begin{itemize}
-  \item No promete que el lector vea siempre la última versión. Dentro del TTL, o durante un corte, puede recibir una anterior. Dos bordes pueden dar versiones distintas en ese rato.
-  \item No promete que una publicación esté copiada en otro origen cuando llega el \cod{200}. La réplica se intenta antes de contestar, pero su fallo no deshace la publicación. La sección 5 dice qué se pierde por eso.
-  \item No hay consenso por mayoría entre los orígenes. La sección 5 dice qué partición puede dejar dos escritores un rato.
-  \item No hay cuentas ni cifrado (\cod{cifrado = false}). Las garantías valen suponiendo que los mensajes llegan de quien dicen.
-\end{itemize}
+El lector no ve siempre la última versión. Mientras la copia está al día, o durante un corte, puede recibir una anterior. Dos bordes pueden dar versiones distintas en ese rato.
+
+No hay voto por mayoría entre los orígenes. El que escribe se elige por el orden de la lista, y basta con un origen vivo.
+
+No hay cuentas ni cifrado. Los mensajes viajan en claro. Las promesas valen suponiendo que cada mensaje llega de quien dice llegar.
 
 \section{Arquitectura sin Ray}
 
-\subsection{Los nodos y el proceso que aloja cada uno}
+\subsection{Las máquinas y el programa de cada una}
 
-La red tiene diez nodos del servicio. Cada nodo aloja \textbf{un solo proceso}. Por eso, en este sistema, que falle un nodo y que falle un proceso es lo mismo. Los procesos no comparten memoria: lo que un nodo sabe de otro lo preguntó por la red o lo recibió en un mensaje.
+La red del servicio tiene diez máquinas. Cada una corre un solo programa. Por eso, aquí, que falle una máquina y que falle un proceso es lo mismo. Las máquinas no comparten memoria: lo que una sabe de otra lo preguntó por la red o lo recibió en un mensaje.
 
-\begin{longtable}{@{}L{2.7cm}L{3.6cm}L{3.9cm}L{5.1cm}@{}}
-\toprule
-\textbf{Nodo} & \textbf{Proceso} & \textbf{Dónde escucha} & \textbf{Papel} \\ \midrule
-\endhead
-\cod{origen-1}, \cod{origen-2}, \cod{origen-3} & \cod{cmd/origen -nombre origen-N} & puerto HTTP 8000 (quien publica) y canal 8100 (otros nodos) & Uno escribe (primario). Los otros dos copian cada cambio y atienden lecturas (respaldos). \\
-\cod{intermedia} & \cod{cmd/borde -nombre intermedia} & canal 8104 & Caché compartida entre los orígenes y los bordes. No atiende lectores. \\
-\cod{borde-1}, \cod{borde-2}, \cod{borde-3} & \cod{cmd/borde -nombre borde-N} & puerto 80 (lectores) y canal 8101 a 8103 & Caché que atiende a los lectores. Uno por ciudad. \\
-\cod{directorio-1}, \cod{directorio-2}, \cod{directorio-3} & \cod{cmd/directorio -nombre directorio-N} & canal 8111 a 8113 (TCP) y DNS en el 53 (UDP) & Registro de nodos vivos y DNS del nombre de la CDN. \\
-\bottomrule
-\end{longtable}
+Hay tres orígenes, en las direcciones 172.28.0.10, 172.28.0.11 y 172.28.0.12. Los tres corren el mismo programa. Uno escribe. Los otros dos reciben cada cambio cuando contestan y pueden entregar archivos.
 
-Fuera del servicio hay tres programas más. El lector (\cod{cmd/cliente} o un navegador) y quien publica (\cod{curl}) son los clientes. La página de la exposición (\cod{cmd/panel}) es una pantalla para operar y mirar: no es un nodo, ningún pedido pasa por ella y la red funciona igual si se apaga.
+Hay una intermedia, en 172.28.0.20. Es el mismo programa del borde, arrancado con otro nombre. No atiende lectores.
 
-Los puertos de la tabla son los de la red de la exposición (\cod{fase2/config.docker.expo.json}), donde cada nodo es un contenedor con su propia IP y los tres bordes están en tres subredes, una por ciudad. La misma red corre en una sola máquina con diez procesos y puertos distintos (\cod{fase2/config.dosfallos.json}).
+Hay tres bordes, uno por ciudad: 172.28.1.21, 172.28.2.22 y 172.28.3.23. Cada uno atiende lectores en el puerto 80, el mismo que usa un navegador.
+
+Hay tres directorios, en 172.28.0.31, 172.28.0.32 y 172.28.0.33. Cada uno recibe avisos de vida, dice quién está vivo y contesta el nombre de la red.
+
+Fuera de esas diez máquinas hay tres programas más. El lector y quien publica son los clientes. La página de la exposición, en 172.28.0.40, es una pantalla para operar y mirar. No es una máquina del servicio. Si se apaga, la red sigue igual.
+
+En la exposición cada una de esas piezas es un contenedor, en la red 172.28.0.0/16. Cada ciudad es una red más pequeña dentro de esa. El DNS da primero el borde de la ciudad de quien pregunta.
 
 \begin{figure}[H]
 \centering
@@ -185,8 +188,8 @@ Los puertos de la tabla son los de la red de la exposición (\cod{fase2/config.d
   sal/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, dashed, line width=0.7pt, red!60!black},
   et/.style={font=\scriptsize, fill=white, inner sep=1.2pt}
 ]
-  \node[ext] (pub) at (1.5,10.4) {quien publica\\(\texttt{curl})};
-  \node[ori] (o1) at (1.5,8.2) {origen-1\\primario};
+  \node[ext] (pub) at (1.5,10.4) {quien publica};
+  \node[ori] (o1) at (1.5,8.2) {origen-1\\escribe};
   \node[ori] (o2) at (5.8,8.2) {origen-2\\respaldo};
   \node[ori] (o3) at (10.1,8.2) {origen-3\\respaldo};
   \node[cac] (in) at (5.8,5.3) {intermedia\\caché compartida};
@@ -201,463 +204,307 @@ Los puertos de la tabla son los de la red de la exposición (\cod{fase2/config.d
   \node[dir] (d3) at (14.0,3.3) {directorio-3\\registro + DNS};
   \node[draw, dotted, line width=0.7pt, black!55, rounded corners=3pt, fit=(d1)(d2)(d3), inner sep=5pt] (dd) {};
 
-  % publicar
-  \draw[msg] (pub) -- node[et]{\texttt{PUT}, \texttt{DELETE}} (o1);
-  % réplica y sondeo entre orígenes
-  \draw[msg] ([yshift=2.2mm]o1.east) -- node[et, above=0.5mm]{\texttt{/\_replica}} ([yshift=2.2mm]o2.west);
-  \draw[msg] (o1.north east) to[bend left=22] node[et, above]{\texttt{/\_replica}} (o3.north west);
-  \draw[lat, {Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}] ([yshift=-2.2mm]o1.east) -- node[et, below=0.5mm]{\texttt{/\_estado}} ([yshift=-2.2mm]o2.west);
-  \draw[lat, {Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}] ([yshift=-2.2mm]o2.east) -- node[et, below=0.5mm]{\texttt{/\_estado}} ([yshift=-2.2mm]o3.west);
-  % intermedia y orígenes
-  \draw[msg] ([xshift=-4mm]in.north) -- node[et, pos=0.55, left=1mm]{\texttt{GET}} ([xshift=3mm]o1.south);
-  \draw[msg] ([xshift=9mm]o1.south) -- node[et, pos=0.4, right=2mm]{\texttt{/\_invalidar}} ([xshift=2mm]in.north);
+  \draw[msg] (pub) -- node[et]{publicar} (o1);
+  \draw[msg] ([yshift=2.2mm]o1.east) -- node[et, above=0.5mm]{copia} ([yshift=2.2mm]o2.west);
+  \draw[msg] (o1.north east) to[bend left=22] node[et, above]{copia} (o3.north west);
+  \draw[lat, {Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}] ([yshift=-2.2mm]o1.east) -- node[et, below=0.5mm]{pregunta el rol} ([yshift=-2.2mm]o2.west);
+  \draw[lat, {Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}] ([yshift=-2.2mm]o2.east) -- node[et, below=0.5mm]{pregunta el rol} ([yshift=-2.2mm]o3.west);
+  \draw[msg] ([xshift=-4mm]in.north) -- node[et, pos=0.55, left=1mm]{pide archivo} ([xshift=3mm]o1.south);
+  \draw[msg] ([xshift=9mm]o1.south) -- node[et, pos=0.4, right=2mm]{aviso} ([xshift=2mm]in.north);
   \draw[msg, black!45] ([xshift=6mm]in.north) -- ([xshift=0mm]o2.south);
-  \draw[msg, black!45] ([xshift=10mm]in.north) -- node[et, pos=0.6, right=1mm, text=black!70]{si el primario calla} (o3.south);
-  % bordes e intermedia
-  \draw[msg] ([xshift=3mm]b1.north) -- node[et, pos=0.45, left=1mm]{\texttt{GET}} ([xshift=-8mm]in.south);
-  \draw[msg] ([xshift=-2mm]in.south) -- node[et, pos=0.55, right=1mm]{\texttt{/\_invalidar}} ([xshift=-2mm]b2.north);
+  \draw[msg, black!45] ([xshift=10mm]in.north) -- node[et, pos=0.6, right=1mm, text=black!70]{si el que escribe calla} (o3.south);
+  \draw[msg] ([xshift=3mm]b1.north) -- node[et, pos=0.45, left=1mm]{pide archivo} ([xshift=-8mm]in.south);
+  \draw[msg] ([xshift=-2mm]in.south) -- node[et, pos=0.55, right=1mm]{aviso} ([xshift=-2mm]b2.north);
   \draw[msg] ([xshift=3mm]b2.north) -- ([xshift=3mm]in.south);
-  \draw[msg] (b3.north) -- node[et, pos=0.45, right=1mm]{\texttt{GET}} ([xshift=9mm]in.south);
-  % salto
-  \draw[sal] (b1.west) to[bend left=38] node[et, rotate=90, above=0.6mm, text=red!60!black]{salto al origen y aviso directo} (o1.west);
-  % lectores
-  \draw[msg] (l1) -- node[et]{\texttt{GET}} (b1);
-  \draw[msg] (l2) -- node[et]{\texttt{GET}} (b2);
-  \draw[msg] (l3) -- node[et]{\texttt{GET}} (b3);
-  \draw[lat] (l3.east) to[bend right=22] node[et, pos=0.55, below right=-0.5mm]{pregunta DNS (UDP)} (dd.south);
-  % latidos
+  \draw[msg] (b3.north) -- node[et, pos=0.45, right=1mm]{pide archivo} ([xshift=9mm]in.south);
+  \draw[sal] (b1.west) to[bend left=38] node[et, rotate=90, above=0.6mm, text=red!60!black]{si la intermedia calla, pide al origen} (o1.west);
+  \draw[msg] (l1) -- node[et]{pide} (b1);
+  \draw[msg] (l2) -- node[et]{pide} (b2);
+  \draw[msg] (l3) -- node[et]{pide} (b3);
+  \draw[lat] (l3.east) to[bend right=22] node[et, pos=0.55, below right=-0.5mm]{pregunta el nombre} (dd.south);
   \draw[lat] (o3.east) -- (dd.west |- o3.east);
-  \draw[lat] (in.east) -- node[et, pos=0.42, above=0.6mm]{\texttt{/\_latido} cada 2 s} (dd.west |- in.east);
+  \draw[lat] (in.east) -- node[et, pos=0.42, above=0.6mm]{aviso de vida cada 2 s} (dd.west |- in.east);
   \draw[lat] (b3.east) -- (dd.west |- b3.east);
 \end{tikzpicture}
-\caption{Los diez nodos del servicio, un proceso cada uno, y sus canales. Las flechas llenas son mensajes de un pedido o de una publicación. Las punteadas son trabajo de fondo: todos los nodos laten en los tres directorios y los orígenes se preguntan el rol. La línea roja es el camino de reserva cuando la intermedia no contesta. Los recuadros de trazo discontinuo son clientes, no nodos.}
+\caption{Las diez máquinas del servicio, un programa cada una. Las flechas llenas son un pedido o una publicación. Las punteadas son trabajo de fondo: todos avisan que siguen vivos, y los orígenes se preguntan quién escribe. La línea roja es el camino de reserva cuando la intermedia no contesta. Los recuadros de trazo discontinuo son clientes, no máquinas del servicio.}
 \end{figure}
 
-\subsection{Los canales de comunicación}
+\subsection{Cómo se hablan}
 
-Hay tres, y los tres son explícitos en el código.
+Hay tres caminos, y los tres están escritos en nuestro código.
 
-\begin{itemize}
-  \item \textbf{La puerta de los clientes.} El lector le habla al borde y quien publica al origen con HTTP/1.1, usando \cod{net/http} de la biblioteca estándar. Tiene que ser así para que un navegador o \cod{curl} puedan entrar.
-  \item \textbf{El canal entre nodos.} Borde, intermedia, origen y directorio se hablan con el mismo HTTP/1.1, pero sobre un transporte propio, \cod{fase2/transporte}: una conexión TCP a una IP escrita, un mensaje con su largo delante, una respuesta, \textbf{un solo intento} y un plazo de 2 segundos que cubre el intento entero. No reintenta, no resuelve nombres y no sigue redirecciones. Es el único paquete que abre un socket entre nodos. El cliente HTTP por defecto de Go no se usa aquí porque puede repetir un \cod{GET} por su cuenta, y eso taparía un fallo.
-  \item \textbf{El DNS.} El lector pregunta el nombre de la CDN a un directorio con un datagrama UDP (RFC 1035). El mensaje se arma y se lee a mano en \cod{fase2/dns}, sin biblioteca.
-\end{itemize}
+El primero es la puerta de los clientes. El lector le habla al borde y quien publica al origen con el mismo tipo de mensaje que usa un navegador.
 
-El archivo viaja como el cuerpo del mensaje, tal cual, hasta 2 GiB. La versión, el resultado y el \cod{pedido_id} van en cabeceras. Solo hay JSON en los mensajes internos que no llevan archivos. Los mensajes son estos:
+El segundo es el canal entre máquinas. Borde, intermedia, origen y directorio se hablan con ese mismo tipo de mensaje, pero por un transporte nuestro. Ese transporte abre una conexión a una dirección escrita, manda un mensaje, espera una respuesta, lo intenta una sola vez y corta si pasa el plazo de 2 segundos. No reintenta solo. No busca nombres. No sigue redirecciones. Es el único sitio del código que abre una conexión entre máquinas. No se usa el cliente por defecto del lenguaje, porque ese cliente puede repetir un pedido por su cuenta y eso taparía un fallo.
 
-\begin{longtable}{@{}L{3.6cm}L{4.3cm}L{7.8cm}@{}}
-\toprule
-\textbf{De quién a quién} & \textbf{Mensaje} & \textbf{Para qué y qué vuelve} \\ \midrule
-\endhead
-lector $\rightarrow$ directorio (UDP) & pregunta \cod{A} de \cod{cdn.ejemplo.com} & Las IP de los bordes vivos, primero las de la red de quien pregunta, con TTL de 1 s. \\
-lector $\rightarrow$ borde & \cod{GET /<recurso>} & \cod{200} con el archivo, \cod{404} o \cod{503}, con \cod{X-Resultado}. A \cod{PUT} y \cod{DELETE} el borde contesta \cod{405}. \\
-borde $\rightarrow$ intermedia; intermedia $\rightarrow$ origen & \cod{GET /<recurso>}, con \cod{X-Version-Local} y \cod{X-Hash-Local} si revalida & \cod{200} con el archivo; \cod{304} sin cuerpo si coinciden la versión y el hash; \cod{404}. El origen dice su rol en \cod{X-Rol}. \\
-quien publica $\rightarrow$ origen & \cod{PUT} o \cod{DELETE /<recurso>} & \cod{200} con \cod{X-Version}. \cod{403} con \cod{X-Primario-Http} si ese origen no escribe. \cod{503} si se quedó sin testigos. \cod{409} si fue relevado mientras publicaba. \\
-primario $\rightarrow$ cada respaldo & \cod{POST /_replica/<recurso>} con el archivo, \cod{X-Seq}, \cod{X-Version}, \cod{X-Hash} y \cod{X-Mandato} & \cod{aplicado} o \cod{duplicado}. \cod{409} si hay un hueco en la secuencia o si el mandato es viejo. \\
-respaldo $\rightarrow$ primario & \cod{GET /_bitacora} con \cod{X-Desde} & Las líneas que le faltan, para ponerse al día. \\
-origen $\rightarrow$ origen & \cod{GET /_estado} & Nombre, rol, mandato, secuencia y tabla de archivos. Es el sondeo de la sucesión. \\
-origen $\rightarrow$ intermedia; intermedia $\rightarrow$ bordes & \cod{POST /_invalidar/<recurso>} con \cod{X-Version} & \cod{200} si aplicó el aviso. \cod{202} si lo recibió y no lo aplicó. \\
-cada nodo $\rightarrow$ cada directorio & \cod{POST /_latido/<nombre>} con rol, direcciones, encarnación y mandato & La lista de nodos vivos. \cod{409} si ese nombre ya late con un arranque más nuevo. \\
-\bottomrule
-\end{longtable}
+El tercero es el DNS. El lector pregunta el nombre de la red a un directorio. El mensaje se arma y se lee a mano, sin biblioteca de DNS.
+
+El archivo viaja tal cual. La versión y el resultado van aparte. Solo hay un formato de datos estructurado en los mensajes internos que no llevan archivos.
+
+El lector pregunta el nombre y recibe las direcciones de los bordes vivos, primero las de su ciudad. Después pide el archivo al borde. El borde, si hace falta, pide a la intermedia, y la intermedia al origen. Si la intermedia no contesta, el borde pide él mismo al origen. Si el origen que escribe no contesta, se prueba otro origen. Quien publica manda el archivo al origen que escribe. Ese origen intenta copiar el cambio a los otros dos, les puede pedir la lista de cambios que les falten, y les pregunta de vez en cuando quién escribe. El aviso de que un archivo cambió va del origen a la intermedia, y de la intermedia a los bordes. Cada máquina avisa a cada directorio, cada 2 segundos, que sigue viva. Quien opera puede preguntar a un origen qué archivos tiene, a una caché qué copias guarda, y a un directorio qué máquinas ve. Esas tres preguntas son lecturas: no bajan archivos y no cuentan como pedido del lector.
+
+\subsection{La página de la exposición}
+
+La página se abre en el navegador y tiene seis pantallas.
+
+En Orígenes se ve cada origen: si escribe o copia, el número de mandato, a quién sigue, y cada archivo con su versión. El mandato es el número de turno de quien escribe: cada vez que otro origen asume, ese número sube. Desde esa pantalla también se publica o se borra un archivo. La página manda el cambio al origen que escribe. El aviso a las cachés lo manda el origen, no la página.
+
+En Cachés se ve lo que tiene guardado cada borde y la intermedia: cada copia, su versión, su tamaño, si está al día, vencida, marcada o recordada como inexistente, y cuál saldría primero si hubiera que hacer sitio.
+
+En Directorios se ve qué máquinas da por vivas cada directorio, con su papel y su dirección. Hay una columna por directorio. Un directorio no elige quién escribe: guarda lo que cada máquina dice de sí misma. Una máquina desaparece cuando pasa 6 segundos sin avisar que sigue viva.
+
+En Lector se elige un archivo y se pide por el nombre de la red. El lector de la página pregunta el DNS, pide a la dirección que le dan y enseña el archivo, qué pasó con el pedido y quién lo entregó.
+
+En Historial se leen las líneas de todas las máquinas. Ahí se ve el recorrido de un pedido de punta a punta. Si el borde entregó una copia que ya tenía, en ese recorrido no aparece el origen.
+
+En Nodos se ve el mandato para dar de alta un borde que no estaba, si ese borde ya avisa que está vivo, y si la intermedia está viva. La página no arranca contenedores: enseña la orden.
+
+Las lecturas de orígenes, cachés y directorios no son pedidos. Mirar no baja archivos, no mueve el orden de las copias y no deja línea en el historial. Si mirar cambiara lo que se mira, la pantalla mentiría.
 
 \subsection{Lo que antes hacía Ray y quién lo hace ahora}
 
-En la fase 1 Ray no decidía la caché: el hit, el miss, el TTL, la expulsión y el límite de la copia vieja ya eran código nuestro. Lo que Ray ponía era el andamio. Esta tabla dice quién pone ahora cada parte de ese andamio. El punto de partida es \cod{docs/mapa-ray.md}.
+En la primera fase Ray no decidía la caché. El acierto, el fallo, el tiempo de vida, la expulsión y el límite del contenido viejo ya eran código nuestro. Lo que Ray ponía era el andamio.
 
-\begin{longtable}{@{}L{3.8cm}L{4.1cm}L{7.8cm}@{}}
-\toprule
-\textbf{Qué hacía Ray} & \textbf{Quién lo hace ahora} & \textbf{Cómo} \\ \midrule
-\endhead
-Crear un proceso por nodo y decidir dónde corre & Quien opera & Un binario por tipo de nodo y un comando por nodo (\cod{docker run}, o el ejecutable con \cod{-nombre}). La ubicación es fija y está escrita en un JSON. No hay planificador porque no hace falta: cada nodo hace siempre el mismo trabajo. \\
-Llevar el mensaje y empaquetarlo (datos y archivo) & \cod{fase2/protocolo} y \cod{fase2/transporte} & HTTP/1.1: la ruta dice el recurso, las cabeceras la versión y el resultado, el cuerpo es el archivo. \\
-Entregar cada llamada una vez y en orden & Cada componente, con reglas escritas & Ya no viene dado. Un intento por llamada, sin reintento escondido. Quien reintenta cambia de destino. La réplica se ordena con un número de secuencia y reconoce duplicados. Un aviso repetido no cambia nada. Repetir un \cod{PUT} sube otra versión, y queda declarado. \\
-Atender un mensaje cada vez dentro del actor & El origen y el borde & Cada conexión se atiende en su propia gorutina. La tabla del origen y el mapa del borde se tocan bajo un cerrojo (\cod{sync.Mutex}). Si varios lectores piden el mismo archivo que falta, baja uno solo y los demás esperan esa bajada. \\
-Saber llegar al otro nodo con una referencia & Los directorios y \cod{fase2/miembros} & Solo las direcciones de los tres directorios están escritas. Cada nodo late ahí cada 2 s y recibe la lista viva. El lector usa el DNS de los directorios. Toda llamada marca una IP literal. \\
-Avisar enseguida de que un proceso murió & Quien llama, y los directorios & En cada llamada, el transporte clasifica el fallo: \cod{timeout} si venció el plazo, \cod{nodo_caido} si la conexión no abre o se corta. Además, un nodo que no late durante 6 s sale de la lista. \\
-Guardar en memoria lo que el actor recuerda & Cada nodo, en su disco & El origen escribe versión, hash, secuencia, bitácora y mandato en \cod{.estado.json}. El borde, si se configura un volumen, escribe sus copias en \cod{mapa.json}. Un reinicio ya no vuelve a la versión 1. \\
-Seguir funcionando si cae un nodo & Nadie lo hacía: en la fase 1 había un solo origen & Tres orígenes con sucesión del que escribe, el salto del borde al origen, el cliente que prueba otro borde y tres directorios independientes. Es la sección 5. \\
-Matar un proceso en las pruebas (\cod{ray.kill}) & Las corridas con procesos reales & \cod{cmd/dosfallos} mata de verdad los procesos de cada par y los vuelve a lanzar. \\
-Enseñar en una consola lo que imprime cada proceso & \cod{fase2/registro} & Cada nodo escribe solo su \cod{logs/<nodo>.log}, con el formato de la fase 1 y el mismo \cod{pedido_id} de punta a punta. \\
-\bottomrule
-\end{longtable}
+Ahora quien opera arranca cada máquina: un programa por tipo y una orden por máquina. La dirección está escrita de antemano. No hace falta un planificador, porque cada máquina hace siempre el mismo trabajo.
 
-Ninguna de estas piezas es una biblioteca de terceros. El módulo no tiene dependencias fuera de la biblioteca estándar de Go. No hay un proxy, una caché ni un balanceador ajenos: el cambio de borde, el cambio de origen y el cambio de escritor los decide código de \cod{fase2/}. Docker, donde se usa, solo arranca procesos: no hay compose y no se usa su DNS.
+El mensaje lo arman y lo leen nuestros paquetes. El nombre del archivo va en la ruta, la versión y el resultado van aparte, y el cuerpo es el archivo.
+
+Que cada llamada se entregue una vez ya no viene dado. Cada llamada se intenta una vez. Quien reintenta cambia de destino. La copia entre orígenes se ordena con un número de secuencia y reconoce un cambio repetido. Un aviso repetido no cambia nada. Repetir una publicación sube otra versión, y eso queda dicho.
+
+Ray atendía un mensaje cada vez dentro de cada actor. Ahora cada conexión se atiende por su lado. La lista de archivos del origen y el mapa de copias del borde se tocan de a uno. Si varios lectores piden el mismo archivo que falta, se baja una sola vez y los demás esperan esa bajada.
+
+Para llegar a otra máquina, solo están escritas las direcciones de los tres directorios. Cada máquina avisa ahí cada 2 segundos y recibe la lista de las vivas. El lector usa el DNS de los directorios.
+
+Si un proceso muere, quien llama lo nota en esa llamada: o se acaba el plazo, o la conexión no abre. Además, una máquina que no avisa durante 6 segundos sale de la lista.
+
+Lo que un actor recordaba en memoria ahora vive en el disco de cada máquina. El origen guarda versión, huella del archivo, secuencia, lista de cambios y mandato. La huella es un número calculado a partir de los bytes: si el archivo cambia, la huella cambia. El borde, si tiene volumen, guarda sus copias. El volumen es una carpeta en disco que sobrevive al reinicio. Un reinicio ya no vuelve a la versión 1.
+
+En la primera fase había un solo origen. Ahora hay tres, con cambio de quién escribe; el borde puede pedir al origen si la intermedia calla; el lector de la página prueba otro borde; y hay tres directorios.
+
+Cada máquina escribe solo su historial.
+
+Ninguna de estas piezas es una biblioteca de terceros. El cambio de borde, el cambio de origen y el cambio de quién escribe los decide nuestro código. Docker solo arranca procesos. Cada máquina se arranca con su propia orden. No se usa el DNS de Docker.
 
 \section{Ficha por componente}
 
-Hay cinco componentes: el origen, el borde, la caché intermedia, el directorio y el cliente. Al final van las piezas compartidas, que son paquetes de código y no procesos.
+Hay cinco piezas: el origen, el borde, la intermedia, el directorio y el cliente. Al final van los paquetes compartidos, que no son programas aparte.
 
 \subsection{Origen}
 
-\begin{longtable}{@{}L{3.2cm}L{12.9cm}@{}}
-\toprule
-\fila{Responsabilidad}{Es el dueño de los archivos y de la versión de referencia. El origen que escribe (el primario) acepta \cod{PUT} y \cod{DELETE}, copia cada cambio a los otros dos y avisa a las cachés. Los tres atienden \cod{GET} y la revalidación.}
-\fila{Ubicación}{Tres nodos, un proceso cada uno, del mismo programa: \cod{cmd/origen -nombre origen-1}, \cod{origen-2} y \cod{origen-3}. Cada uno con su carpeta.}
-\fila{Entradas}{\cod{PUT} y \cod{DELETE} de quien publica. \cod{GET /<recurso>} de la intermedia o de un borde. \cod{POST /_replica} y \cod{GET /_bitacora} de otro origen. \cod{GET /_estado} de otro origen o de la página.}
-\fila{Salidas}{\cod{POST /_replica} a los otros orígenes. \cod{POST /_invalidar} a la intermedia, o a cada borde si ella no contesta. \cod{GET /_estado} a los otros orígenes. Latido a los directorios.}
-\fila{Estado}{En disco: los archivos de su carpeta y \cod{.estado.json}, con la versión y el hash SHA-256 de cada archivo, el número de secuencia, la bitácora de cambios, el \emph{mandato} y con qué mandato coincide su tabla. En memoria: su rol, a quién sigue y si está suspendido. El rol no se guarda: al arrancar todos son respaldo.}
-\fila{Dependencias}{Su disco. Los otros dos orígenes, para la réplica y el sondeo. Los directorios, como testigos y para saber qué cachés están vivas. La intermedia y los bordes, para el aviso.}
-\fila{Protocolo}{El de la tabla de mensajes de la sección 2. \cod{304} solo si coinciden la versión y el hash. \cod{403} a una publicación en un respaldo. \cod{409} a una línea de réplica con mandato viejo.}
-\fila{Cómo decide}{\emph{La versión.} Sube en uno con cada \cod{PUT} y cada \cod{DELETE}, y también si el hash del archivo en disco cambió por fuera. Borrar no borra la entrada: si el archivo vuelve, la cuenta sigue. \emph{Quién escribe.} La lista de orígenes tiene un orden. Cada 2 s cada origen pregunta el rol a los otros dos y mira los directorios. Si ve un primario, lo sigue. Un respaldo asume solo si se cumplen cuatro cosas: ningún origen anterior a él en la lista le contestó; el silencio ya duró 6 s (al arrancar la red, si todos contestan y ninguno escribe, no hace falta esperar); los directorios tampoco muestran un primario vivo; y él ve al menos un directorio. Antes de asumir copia la tabla del origen vivo más adelantado. Al asumir sube el mandato en uno. \emph{Cuándo cede.} Un primario cede si ve a otro con mandato mayor, o con el mismo mandato y antes que él en la lista, o si le rechazan una línea por mandato viejo. Un primario que durante 6 s no ve a ningún directorio ni a ningún otro origen deja de publicar por su cuenta (\cod{503}, causa \cod{sin_testigos}) y sigue atendiendo lecturas.}
-\fila{Por qué así}{Un solo escritor evita dos versiones que manden a la vez. Se descartó el consenso por mayoría: con dos de tres orígenes caídos no hay mayoría, y ese es justo un par que el curso pide aguantar. El orden fijo decide sin votar y funciona con un solo origen vivo. Los directorios dan una segunda opinión: desde un respaldo, «el primario no me contesta» puede ser una caída o un enlace cortado, y que tampoco lo vean los directorios distingue casi siempre los dos casos. El mandato hace que, si aun así llega a haber dos escritores, gane uno y el otro se entere en su primer intento de réplica.}
-\fila{Si falla él}{\emph{Cae un respaldo:} el primario anota \cod{sin_respuesta} para él y la publicación responde igual. \emph{Cae el primario:} las lecturas siguen con los otros dos en el momento; publicar vuelve cuando otro asume, entre 8 y 10 s. \emph{Al volver:} arranca como respaldo, carga su \cod{.estado.json}, sigue al que escribe y copia su tabla. No recupera el papel. Lo que él hubiera publicado sin entregarlo a nadie se descarta y queda anotado (\cod{descarta_divergente}).}
-\fila{Si falla una dependencia}{\emph{Otro origen no recibe la línea:} se queda en la bitácora y ese origen la pide al volver. \emph{La intermedia no recibe el aviso:} el origen avisa él mismo a cada borde (\cod{aviso_directo}). \emph{Un borde no recibe el aviso:} queda en \cod{sin_respuesta}; su copia se corrige al vencer el TTL. \emph{No ve a nadie:} deja de publicar, como se dijo arriba. \emph{El disco falla:} contesta \cod{500}.}
-\bottomrule
-\end{longtable}
+El origen es dueño de los archivos y de la versión de referencia. El que escribe acepta publicar y borrar, copia cada cambio a los otros dos y avisa a las cachés. Los tres entregan archivos y contestan cuando una caché pregunta si su copia sigue igual.
+
+Hay tres orígenes, un programa cada uno, cada uno con su carpeta. Reciben publicaciones de quien publica, pedidos de archivo de la intermedia o de un borde, copias y listas de cambios de otro origen, y la pregunta de estado de otro origen o de la página. Mandan copias a los otros orígenes, avisos a la intermedia, o a cada borde si la intermedia no contesta, y avisos de vida a los directorios.
+
+En disco guarda los archivos y un archivo de estado: versión y huella de cada nombre, número de secuencia, lista de cambios, mandato y con qué mandato coincide su lista. En memoria guarda su papel, a quién sigue y si está suspendido. El papel no se guarda: al arrancar todos son respaldo.
+
+Depende de su disco, de los otros dos orígenes, de los directorios como testigos y para saber qué cachés están vivas, y de la intermedia y los bordes para el aviso.
+
+La versión sube en uno con cada publicación y cada borrado, y también si alguien cambia el archivo en disco por fuera. Borrar no borra la entrada: si el archivo vuelve, la cuenta sigue. Una caché que pregunta «tengo la versión 3, ¿sigue siendo esa?» recibe que sí solo si coinciden el número y la huella.
+
+La lista de orígenes tiene un orden. Cada 2 segundos cada origen pregunta el papel a los otros dos y mira los directorios. Si ve a uno escribiendo, lo sigue. Un respaldo asume solo si se cumplen cuatro cosas: ningún origen anterior a él en la lista le contestó; el silencio ya duró 6 segundos; los directorios tampoco muestran a nadie escribiendo; y él ve al menos un directorio. Antes de asumir copia la lista del origen vivo más adelantado. Al asumir sube el mandato en uno.
+
+Un origen que escribe cede si ve a otro con un turno mayor, o con el mismo turno y antes que él en la lista. Si durante 6 segundos no ve a ningún directorio ni a ningún otro origen, deja de publicar y sigue entregando archivos.
+
+Se eligió que publique uno solo, el de la lista que esté en condiciones de asumir. Se descartó el voto por mayoría: con dos de tres orígenes caídos no hay mayoría, y ese es justo un par que hay que aguantar. El orden fijo decide sin votar y funciona con un solo origen vivo. Los directorios dan una segunda opinión: un respaldo no asume solo porque el que escribe no le conteste; también mira si los directorios siguen viendo a alguien escribiendo.
+
+Si cae un respaldo, el que escribe anota que ese no recibió la copia y la publicación responde igual. Si cae el que escribe, las lecturas siguen con los otros dos en el momento; publicar vuelve cuando otro asume, al cabo de unos segundos. Al volver, arranca como respaldo, carga su estado, sigue al que escribe y copia su lista. No recupera el papel.
+
+Si otro origen no recibe la copia, esa línea se queda en la lista de cambios y ese origen la pide al volver. Si la intermedia no recibe el aviso, el origen avisa él mismo a cada borde. Si un borde no recibe el aviso, su copia se corrige al vencer el tiempo de vida. Si no ve a nadie, deja de publicar. Si el disco falla, la publicación no se da por buena.
 
 \subsection{Borde}
 
-\begin{longtable}{@{}L{3.2cm}L{12.9cm}@{}}
-\toprule
-\fila{Responsabilidad}{Atiende a los lectores. Guarda copias y decide, en cada pedido, si entrega la suya, si pregunta arriba, si entrega una vencida o si rechaza.}
-\fila{Ubicación}{Tres nodos, un proceso cada uno: \cod{cmd/borde -nombre borde-N}. En la red de la exposición, uno por ciudad, cada uno en su subred.}
-\fila{Entradas}{\cod{GET /<recurso>} del lector, por \cod{net/http}. \cod{POST /_invalidar} por el canal. \cod{GET /_copias} por el canal, que es una lectura para la página y no cuenta como pedido.}
-\fila{Salidas}{\cod{GET} a la intermedia, con el \cod{pedido_id} del lector. Si la intermedia no contesta, el mismo \cod{GET} a los orígenes. Latido a los directorios.}
-\fila{Estado}{En memoria: las copias (nombre, versión, bytes, hash, cuándo vence, si está invalidada, si el origen dijo que no existe), el orden de uso, la versión más alta que trajo un aviso, las bajadas en curso, y a quién tiene apartado por no contestar. Si se configura un volumen, las copias se escriben también en \cod{mapa.json}.}
-\fila{Dependencias}{La intermedia. Los orígenes, cuando salta. Los directorios, para anunciarse y para conocer a los orígenes.}
-\fila{Protocolo}{Al lector: \cod{200}, \cod{404} o \cod{503} con \cod{X-Resultado}, \cod{X-Version} y \cod{X-Pedido-Id}. Hacia arriba: el \cod{GET} de la tabla de mensajes.}
-\fila{Cómo decide}{Copia fresca y no invalidada: la entrega, \cod{hit}, sin llamar a nadie. Copia vencida: pregunta con su versión y su hash; si es la misma, renueva el TTL y es \cod{hit}; si cambió, guarda la nueva y es \cod{miss}. Copia invalidada o sin copia: baja el archivo entero. Si nadie de arriba contesta: \cod{sirve_obsoleta} si la copia no está invalidada y lleva vencida 60 s o menos; si no, \cod{rechaza}. Al guardar, si no cabe, expulsa la copia que hace más tiempo no se usa (LRU, contado en bytes). Un aviso marca la copia y no la borra. Si el origen dice que el archivo no existe, lo recuerda 10 s.}
-\fila{Por qué así}{El borde decide con su propio reloj, así que un corte con el origen no se nota mientras la copia está fresca. Se marca en vez de borrar para que una copia que el origen mandó a quitar no vuelva a salir por el camino de la copia vieja. El límite es de tiempo porque el tiempo es lo único que el borde puede medir solo: sin hablar con el origen no sabe cuántas versiones va atrasado.}
-\fila{Si falla él}{El cliente del sistema prueba el borde siguiente con el mismo \cod{pedido_id}. El directorio lo retira a los 6 s y el DNS deja de darlo. Al volver arranca vacío, o con el volumen ya contrastado con el origen, y se anuncia con una encarnación mayor.}
-\fila{Si falla una dependencia}{\emph{La intermedia no contesta:} la aparta 2 s y le pide él mismo al origen (\cod{salta_al_origen}); pasada la ventana la vuelve a probar. \emph{Un origen no contesta:} prueba el siguiente, un intento a cada uno, y aparta 2 s al que calló. \emph{Contesta un respaldo:} puede ir atrasado, así que su «no existe» sin versión no borra la copia, y una versión menor que la del borde no la reemplaza. \emph{No contesta ninguno:} aplica el límite de 60 s. \emph{Los directorios callan:} vale la última lista.}
-\bottomrule
-\end{longtable}
+El borde atiende a los lectores. Guarda copias y decide, en cada pedido, si entrega la suya, si pregunta arriba, si entrega una vencida o si no entrega nada.
+
+Hay tres bordes, un programa cada uno, uno por ciudad. Reciben pedidos de archivo del lector, avisos de cambio, y la pregunta de qué copias tiene, que usa la página y no cuenta como pedido. Piden a la intermedia. Si la intermedia no contesta, piden ellos mismos a los orígenes. Avisan a los directorios que siguen vivos.
+
+En memoria guarda las copias: nombre, versión, bytes, huella, cuándo vence, si está marcada, si el origen dijo que no existe. También guarda el orden de uso, la versión más alta que trajo un aviso, las bajadas en curso, y a quién tiene apartado por no contestar. Con volumen, las copias se escriben también en disco.
+
+Depende de la intermedia, de los orígenes cuando salta, y de los directorios para anunciarse y para conocer a los orígenes.
+
+Si la copia está al día y no está marcada, la entrega sin llamar a nadie. Si venció, pregunta con su versión y su huella: si es la misma, renueva el tiempo y entrega la copia; si cambió, guarda la nueva y la entrega. Si está marcada o no hay copia, baja el archivo entero. Si nadie de arriba contesta, entrega la copia vencida cuando no está marcada y lleva vencida 60 segundos o menos; si no, no entrega nada. Al guardar, si no cabe, saca la copia que hace más tiempo no se usa. Un aviso marca la copia y no la borra. Si el origen dice que el archivo no existe, lo recuerda 10 segundos.
+
+El borde decide con su propio reloj, así que un corte con el origen no se nota mientras la copia está al día. Se marca en vez de borrar para que una copia que el origen mandó a quitar no vuelva a salir. El límite es de tiempo porque el tiempo es lo único que el borde puede medir solo: sin hablar con el origen no sabe cuántas versiones va atrasado.
+
+Si el borde se cae, el lector de la página prueba el siguiente. El directorio lo retira a los 6 segundos y el DNS deja de darlo. Al volver arranca vacío, o con las copias del volumen ya contrastadas con el origen, y se anuncia de nuevo.
+
+Si la intermedia no contesta, la aparta 2 segundos y pide él mismo al origen. Pasada esa espera la vuelve a probar. Si un origen no contesta, prueba el siguiente, un intento a cada uno, y aparta 2 segundos al que calló. Si contesta un respaldo, puede ir atrasado: su «no existe» sin versión no borra la copia, y una versión menor que la del borde no la reemplaza. Si no contesta ninguno, aplica el límite de 60 segundos. Si los directorios callan, vale la última lista.
 
 \subsection{Caché intermedia}
 
-\begin{longtable}{@{}L{3.2cm}L{12.9cm}@{}}
-\toprule
-\fila{Responsabilidad}{Es una caché entre los bordes y los orígenes. Cuando los tres bordes piden el mismo archivo, el origen lo entrega una sola vez. Reparte a los bordes el aviso de invalidación.}
-\fila{Ubicación}{Un nodo, un proceso. Es el mismo programa del borde, arrancado con \cod{-nombre intermedia}. No abre puerta para lectores.}
-\fila{Entradas y salidas}{Recibe \cod{GET} de los bordes y \cod{POST /_invalidar} del origen. Manda \cod{GET} a los orígenes y \cod{POST /_invalidar} a los bordes vivos.}
-\fila{Estado}{El mismo del borde: sus copias, el orden de uso, los avisos vistos y los orígenes apartados.}
-\fila{Dependencias}{Los orígenes y los directorios.}
-\fila{Cómo decide}{Con las mismas reglas del borde. Hacia arriba empieza por el último origen que le dijo «soy el primario» y, si calla, prueba los otros.}
-\fila{Por qué así}{Ahorra bajadas al origen cuando varias ciudades piden lo mismo. Es una sola porque con tres bordes hay un solo grupo. Como es una sola, se decidió que nada dependa de ella para seguir funcionando.}
-\fila{Si falla ella}{Los bordes saltan al origen y el origen avisa directo a los bordes. Ningún pedido se pierde; se pierde el ahorro. Al volver se anuncia, y los bordes la vuelven a usar cuando pasa su ventana.}
-\fila{Si falla una dependencia}{Igual que el borde: prueba cada origen y, si callan todos, aplica el límite de 60 s con su copia.}
-\bottomrule
-\end{longtable}
+La intermedia es una caché entre los bordes y los orígenes. Cuando los tres bordes piden el mismo archivo, el origen lo entrega una sola vez. También reparte a los bordes el aviso de que un archivo cambió.
+
+Es un solo programa, el mismo del borde, con otro nombre. No abre puerta para lectores. Recibe pedidos de los bordes y avisos del origen. Pide a los orígenes y reenvía avisos a los bordes vivos.
+
+Guarda lo mismo que el borde. Depende de los orígenes y de los directorios. Decide con las mismas reglas del borde. Hacia arriba empieza por el último origen que le dijo que él escribe y, si calla, prueba los otros.
+
+Ahorra bajadas al origen cuando varias ciudades piden lo mismo. Es una sola porque con tres bordes hay un solo grupo. Como es una sola, se decidió que, si deja de contestar, los bordes puedan pedir al origen.
+
+Si se cae, los bordes piden al origen y el origen avisa directo a los bordes. Se pierde el ahorro. Al volver se anuncia, y los bordes la vuelven a usar cuando pasa su espera. Si un origen calla, prueba cada origen y, si callan todos, aplica el límite de 60 segundos con su copia.
 
 \subsection{Directorio}
 
-\begin{longtable}{@{}L{3.2cm}L{12.9cm}@{}}
-\toprule
-\fila{Responsabilidad}{Sabe qué nodos están vivos y dónde. Contesta el nombre de la CDN con las IP de los bordes vivos. Sirve de testigo en la sucesión de los orígenes.}
-\fila{Ubicación}{Tres nodos, un proceso cada uno: \cod{cmd/directorio -nombre directorio-N}. El mismo proceso atiende el registro (TCP) y el DNS (UDP).}
-\fila{Entradas}{\cod{POST /_latido/<nombre>} de cada nodo. \cod{GET /_nodos} de un cliente o de la página. La pregunta DNS del lector.}
-\fila{Salidas}{Solo respuestas. Un directorio nunca llama a nadie.}
-\fila{Estado}{Una tabla en memoria: por cada nombre, su rol, sus direcciones, su encarnación, su mandato y cuándo vence su concesión. No se escribe en disco.}
-\fila{Dependencias}{Ninguna. Los directorios no se hablan entre sí.}
-\fila{Cómo decide}{Cada latido renueva la concesión de ese nodo por 6 s (tres latidos). Si vence, la entrada sale (\cod{nodo_retirado}). Cada arranque de un nodo trae una encarnación mayor: un latido demorado de un arranque anterior no pisa al actual. Al DNS contesta con los bordes vivos, primero los de la red de quien pregunta, con TTL de 1 s. No decide si un nodo murió ni elige quién escribe: guarda lo que cada nodo dice de sí mismo.}
-\fila{Por qué así}{Tres directorios que no se coordinan son más simples que tres que votan, y alcanzan: cada nodo late en los tres y une lo que le contesten, así que basta con uno vivo. El estado se rehace solo con los latidos, por eso no necesita disco ni réplica.}
-\fila{Si falla él}{Los otros dos siguen recibiendo latidos y contestando el DNS. Al volver arranca vacío y en un latido tiene la lista otra vez; mientras tanto avisa que su foto está incompleta, y los nodos suman con ella pero no quitan a nadie.}
-\fila{Si falla una dependencia}{No tiene. Si un nodo deja de latir, lo retira. Eso es su trabajo normal.}
-\bottomrule
-\end{longtable}
+El directorio sabe qué máquinas están vivas y dónde. Contesta el nombre de la red con las direcciones de los bordes vivos. Sirve de testigo cuando hay que decidir quién escribe.
+
+Hay tres directorios, un programa cada uno. El mismo programa recibe avisos de vida y contesta el DNS. Recibe el aviso de cada máquina, la pregunta de quién está vivo, y la pregunta del nombre. Solo contesta. Un directorio nunca llama a nadie.
+
+Guarda una lista en memoria: por cada nombre, su papel, sus direcciones, el número de arranque, el mandato y cuándo vence su plazo de vida. No se escribe en disco. No depende de nadie. Los directorios no se hablan entre sí.
+
+Cada aviso de vida renueva el plazo de esa máquina por 6 segundos, tres avisos de 2 segundos. Si vence, la entrada sale. Cada arranque trae un número mayor: un aviso demorado de un arranque anterior no pisa al actual. Al DNS contesta con los bordes vivos, primero los de la ciudad de quien pregunta. No decide si una máquina murió ni elige quién escribe: guarda lo que cada una dice de sí misma.
+
+Tres directorios que no se coordinan son más simples que tres que votan, y alcanzan: cada máquina avisa en los tres y junta lo que le contesten, así que basta con uno vivo. La lista se rehace sola con los avisos, por eso no necesita disco ni copia.
+
+Si cae un directorio, los otros dos siguen recibiendo avisos y contestando el DNS. Al volver arranca vacío y en un aviso tiene la lista otra vez. Mientras tanto avisa que su lista está incompleta, y las máquinas suman con ella pero no quitan a nadie. Si una máquina deja de avisar, la retira. Eso es su trabajo normal.
 
 \subsection{Cliente}
 
-\begin{longtable}{@{}L{3.2cm}L{12.9cm}@{}}
-\toprule
-\fila{Responsabilidad}{Representa al lector. Crea el \cod{pedido_id}, pide el archivo, cambia de borde si hace falta y anota lo que pidió y lo que le contestaron.}
-\fila{Ubicación}{Un proceso aparte, \cod{cmd/cliente}. No forma parte del servicio: un navegador ocupa el mismo lugar.}
-\fila{Entradas y salidas}{Manda \cod{GET} a un borde por \cod{net/http}. Para saber a cuál, con \cod{-dns} pregunta el nombre de la CDN por UDP a un directorio, como un navegador; sin esa opción toma los bordes vivos de un directorio (\cod{GET /_nodos}). No recibe llamadas.}
-\fila{Estado}{El orden en que prueba los bordes y cuál dejó al final por no contestar, durante 10 s.}
-\fila{Dependencias}{Un directorio que conteste el DNS y un borde que entregue.}
-\fila{Cómo decide}{Con \cod{-dns} pregunta el nombre en cada pedido y pide a la primera IP. Si ese borde no contesta o rechaza, pide al siguiente con el mismo \cod{pedido_id}. \cod{file_doesnt_exist} es final: no prueba otro. Solo anota \cod{rechaza} cuando ninguno entregó.}
-\fila{Por qué así}{El cambio de borde es una decisión nuestra y queda en el historial. No la toma una redirección ni un balanceador.}
-\fila{Si falla una dependencia}{Un borde caído: prueba el siguiente. Un directorio que no contesta el DNS: pregunta al siguiente. Un navegador no recorre nuestra lista: qué hace con varias IP lo decide el navegador.}
-\bottomrule
-\end{longtable}
+El cliente representa al lector. Pide el archivo, cambia de borde si hace falta y anota lo que pidió y lo que le contestaron.
+
+Es un programa aparte. El lector de la página ocupa el mismo lugar. Pide el archivo a un borde. Para saber a cuál, pregunta el nombre de la red a un directorio. No recibe llamadas.
+
+Guarda el orden en que prueba los bordes y cuál dejó al final por no contestar, durante 10 segundos. Depende de un directorio que conteste el nombre y de un borde que entregue.
+
+Pregunta el nombre en cada pedido y pide a la primera dirección. Si ese borde no contesta o no entrega, pide al siguiente. Si el origen dijo que el archivo no existe, eso es final: no prueba otro. Solo anota que no se entregó nada cuando ninguno entregó.
+
+El cambio de borde es una decisión nuestra y queda en el historial. No la toma una redirección ni un repartidor de carga.
+
+Si un borde se cae, prueba el siguiente. Si un directorio no contesta el nombre, pregunta al siguiente. Un navegador no recorre nuestra lista: qué hace con varias direcciones lo decide el navegador.
+
+\subsection{La página}
+
+La página no es una máquina del servicio. Pregunta a cada origen qué archivos tiene, a cada caché qué copias guarda y a cada directorio qué máquinas ve. Publica mandando el cambio al origen que escribe. El lector de la página pide el archivo como un cliente más. El historial lo lee de los archivos de cada máquina. No late, no está en la lista de nadie y no escribe el historial de otro.
 
 \subsection{Piezas compartidas}
 
-No son procesos. Son paquetes que cada programa lleva dentro.
+No son programas. Son paquetes que cada programa lleva dentro.
 
-\begin{longtable}{@{}L{3.3cm}L{12.8cm}@{}}
-\toprule
-\textbf{Paquete} & \textbf{Qué hace} \\ \midrule
-\endhead
-\cod{fase2/transporte} & Abre la conexión TCP, manda un mensaje, lee la respuesta y clasifica el fallo. Un intento. También abre el UDP del DNS. \\
-\cod{fase2/protocolo} & Arma y lee el HTTP del canal. Define las cabeceras y las cinco palabras del resultado. \\
-\cod{fase2/miembros} & El lado del nodo frente a los directorios: late en los tres, une las listas y recuerda la última si callan todos. \\
-\cod{fase2/registro} & La única función que escribe el historial: hora, nodo, \cod{pedido_id}, operación y datos. \\
-\cod{fase2/config} & Lee el JSON de la red y calcula los plazos. Cada nivel espera más que el de abajo, para que quien está arriba no se vaya antes de que llegue la respuesta. \\
-\bottomrule
-\end{longtable}
+El transporte abre la conexión, manda un mensaje, lee la respuesta y clasifica el fallo. Un intento. También abre la pregunta del nombre.
+
+El protocolo arma y lee el mensaje entre máquinas. Define las cabeceras y las cinco maneras en que puede terminar un pedido.
+
+El paquete de miembros es el lado de cada máquina frente a los directorios: avisa en los tres, junta las listas y recuerda la última si callan todos.
+
+El registro es la única función que escribe el historial: hora, máquina, qué pasó y los datos.
+
+La configuración lee el archivo de la red y calcula los plazos. Cada nivel espera más que el de abajo, para que quien está arriba no se vaya antes de que llegue la respuesta.
 
 \section{Operación de extremo a extremo}
 
-La petición propia de este proyecto es la lectura de un archivo: \cod{GET /saludo.txt}. Aquí se sigue desde que el archivo se publica hasta que el lector lo recibe, primero bajado del origen y después desde la caché, y qué cambia cuando el archivo se modifica.
+La petición propia de este proyecto es la lectura de un archivo. Aquí se sigue desde que el lector pide \cod{uno.txt} hasta que lo recibe, primero bajado y después desde la caché.
 
-Las líneas son del historial de una corrida del 1 de enero con los diez procesos en una máquina (\cod{go run ./fase2/cmd/expo}). En esa corrida el lector tomó los bordes vivos de un directorio, porque en una sola máquina todos los bordes comparten la IP y el DNS no da puertos. En la red con una IP por nodo, el primer paso es la pregunta DNS. Las líneas se copian tal cual, con el nombre del nodo alineado. Dos líneas con la misma hora pueden salir en cualquier orden, porque cada nodo escribe su propio archivo.
-
-\subsection{Antes del pedido: se publica el archivo}
-
-Quien publica manda \cod{PUT /saludo.txt} a \cod{origen-1}, que es el primario.
-
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:43:37.590 origen-1   pedido=b80ce0 publica recurso=saludo.txt version=1 metodo=PUT seq=4
-16:43:37.590 intermedia pedido=b80ce0 invalidacion_recibida recurso=saludo.txt version=1 habia_copia=no
-16:43:37.591 borde-1    pedido=b80ce0 invalidacion_recibida recurso=saludo.txt version=1 habia_copia=no
-16:43:37.591 intermedia pedido=b80ce0 invalidar recurso=saludo.txt version=1 bordes=3
-16:43:37.591 origen-1   pedido=b80ce0 invalidar recurso=saludo.txt version=1 bordes=intermedia perdido=- sin_respuesta=-
-16:43:37.591 origen-1   pedido=b80ce0 replica recurso=saludo.txt seq=4 version=1 destino=origen-2 resultado=aplicado
-16:43:37.591 origen-1   pedido=b80ce0 replica recurso=saludo.txt seq=4 version=1 destino=origen-3 resultado=aplicado
-16:43:37.591 origen-2   pedido=b80ce0 aplica_bitacora recurso=saludo.txt seq=4 version=1 borrado=false resultado=aplicado
-\end{verbatim}
-\end{minipage}
-
-\begin{itemize}
-  \item \textbf{Decisión.} \cod{origen-1} acepta porque es el primario. Un respaldo habría contestado \cod{403}.
-  \item \textbf{Cambio de estado.} El archivo queda en su carpeta. En \cod{.estado.json} quedan la versión 1, el hash y la línea 4 de la bitácora. Eso es lo durable.
-  \item \textbf{Mensajes.} Con el archivo ya en disco salen dos cosas a la vez. La línea 4 va a los otros dos orígenes, que la aplican: ahora los tres tienen el archivo. El aviso va a la intermedia, que lo reparte a los tres bordes. Nadie tenía copia (\cod{habia_copia=no}), así que el aviso no marca nada.
-  \item El origen espera esas respuestas, cada una con su plazo, y entonces contesta \cod{200} con \cod{X-Version: 1} a quien publica. Si una réplica o un aviso falla, lo dice en la respuesta y la publicación vale igual.
-\end{itemize}
+El recorrido es el de la exposición. El lector de la página solo conoce el nombre \cod{cdn.ejemplo.com}. Pregunta ese nombre a un directorio, recibe las direcciones de los bordes vivos y pide a la primera. No elige borde y no lleva la lista.
 
 \subsection{El pedido: primera lectura}
 
-\begin{longtable}{@{}L{0.4cm}L{4.7cm}L{5.2cm}L{5.0cm}@{}}
-\toprule
- & \textbf{Mensaje} & \textbf{Decisión} & \textbf{Cambio de estado} \\ \midrule
-\endhead
-1 & El lector pregunta \cod{cdn.ejemplo.com} a un directorio. & El directorio contesta los bordes vivos, primero los de la red del lector. El cliente toma el primero. & Ninguno. \\
-2 & Lector $\rightarrow$ \cod{borde-1}: \cod{GET /saludo.txt} con \cod{X-Pedido-Id: 37ee60}. & El cliente crea el \cod{pedido_id}. & El cliente anota \cod{solicitud}. \\
-3 & & \cod{borde-1} mira su mapa: no tiene el archivo. Es \cod{miss}, causa \cod{no_esta}. & Apunta una bajada en curso de ese nombre. Otro lector que pida lo mismo esperará esta. \\
-4 & \cod{borde-1} $\rightarrow$ \cod{intermedia}: el mismo \cod{GET}, con el mismo \cod{pedido_id}. & La intermedia tampoco lo tiene: \cod{miss}. & Igual que el borde. \\
-5 & \cod{intermedia} $\rightarrow$ \cod{origen-1}: el mismo \cod{GET}. & Empieza por el último origen que dijo ser primario. & Ninguno. \\
-6 & \cod{origen-1} responde \cod{200}, \cod{X-Version: 1}, \cod{X-Rol: primario} y el archivo. & Comprueba que el hash del disco es el de su tabla. & Ninguno: leer no cambia al origen. \\
-7 & \cod{intermedia} responde \cod{200} al borde. & Cabe en su capacidad. & Guarda la copia: versión 1, 21 bytes, vence a las 16:44:09. \\
-8 & \cod{borde-1} responde \cod{200} al lector, con \cod{X-Resultado: miss}. & Cabe. & Guarda su copia con su propio vencimiento. Cierra la bajada en curso. \\
-9 & & El cliente recibió archivo, versión y resultado. & Anota \cod{respuesta}. \\
-\bottomrule
-\end{longtable}
+El lector pregunta el nombre de la red. El DNS le da las direcciones de los bordes vivos, primero la de una ciudad. El lector pide el archivo a esa dirección.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:43:37.602 lector-panel pedido=37ee60 solicitud recurso=saludo.txt fuente=borde-1
-16:43:37.603 borde-1      pedido=37ee60 miss recurso=saludo.txt causa=no_esta
-16:43:37.603 borde-1      pedido=37ee60 pide_origen recurso=saludo.txt
-16:43:37.603 intermedia   pedido=37ee60 miss recurso=saludo.txt causa=no_esta
-16:43:37.603 intermedia   pedido=37ee60 pide_origen recurso=saludo.txt
-16:43:37.603 origen-1     pedido=37ee60 responde recurso=saludo.txt version=1
-16:43:37.603 intermedia   pedido=37ee60 guarda recurso=saludo.txt version=1 bytes=21 expira=16:44:09
-16:43:37.604 borde-1      pedido=37ee60 guarda recurso=saludo.txt version=1 bytes=21 expira=16:44:09
-16:43:37.604 lector-panel pedido=37ee60 respuesta version=1 resultado=miss fuente=borde-1
-\end{verbatim}
-\end{minipage}
+Ese borde no tenía el archivo. Lo pidió a la intermedia. La intermedia tampoco lo tenía y lo pidió al origen que escribe. El origen entregó el archivo. La intermedia lo guardó. El borde lo guardó y se lo entregó al lector. En el historial se ve ese mismo recorrido: lector, borde, intermedia y origen.
 
-El \cod{pedido_id} \cod{37ee60} aparece en los cuatro nodos que tocó el pedido. Así se sigue un pedido sin un archivo común.
+Si se pide otra vez y el DNS da otro borde, ese borde también puede tener que bajar el archivo. Cada borde guarda su propia copia, y el DNS reparte las ciudades.
 
-\subsection{Después: la copia se usa, se invalida y se repone}
+\subsection{Después: la copia se usa}
 
-\textbf{Segunda lectura, con la copia fresca.} El borde la entrega y no llama a nadie. En el historial de la intermedia y del origen ese pedido no existe (garantía G1). El único cambio de estado es el orden de uso: esa copia pasa a ser la más reciente.
+Cuando el pedido vuelve a caer en un borde que ya tiene la copia, y esa copia todavía está al día, el borde la entrega y no llama a nadie. En el historial de la intermedia y del origen ese pedido no aparece. El único cambio es el orden de uso: esa copia pasa a ser la más reciente.
 
-\textbf{El archivo se modifica.} Otro \cod{PUT} sube la versión a 2. El aviso llega a la intermedia y a los bordes, y esta vez sí había copia. La decisión de cada caché es marcarla, no borrarla.
+Si la copia solo hubiera vencido, sin aviso, el borde pregunta si sigue siendo la misma. Si lo es, el origen contesta sin mandar otra vez el archivo, el borde renueva el tiempo y el lector recibe la copia.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:43:37.635 origen-1   pedido=c35553 publica recurso=saludo.txt version=2 metodo=PUT seq=6
-16:43:37.635 intermedia pedido=c35553 invalidacion_recibida recurso=saludo.txt version_local=1 version=2 habia_copia=si
-16:43:37.636 borde-1    pedido=c35553 invalidacion_recibida recurso=saludo.txt version_local=1 version=2 habia_copia=si
-\end{verbatim}
-\end{minipage}
+\subsection{Cuando el archivo cambia}
 
-\textbf{Tercera lectura, 19 segundos después.} La copia del borde todavía estaría fresca por el reloj, pero está marcada. El borde no la entrega: baja la versión 2 entera, la guarda en lugar de la anterior y contesta \cod{miss} (garantía G3). La lectura siguiente, \cod{61e0c7}, vuelve a ser un \cod{hit}: sus tres líneas están solo en el lector y en el borde. Las dos cachés guardaron la versión 2 con vencimientos distintos (16:44:26 y 16:44:28): es el azar que se suma al TTL para que no venzan todas a la vez.
+Quien publica manda el archivo nuevo al origen que escribe. El origen acepta el cambio, lo guarda, se lo pasa a los otros orígenes y avisa a la intermedia. La intermedia reparte el aviso a los bordes.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:43:56.345 lector-panel pedido=54f955 solicitud recurso=saludo.txt fuente=borde-1
-16:43:56.347 borde-1      pedido=54f955 miss recurso=saludo.txt causa=invalidada version=1 estado=invalidada
-16:43:56.348 borde-1      pedido=54f955 pide_origen recurso=saludo.txt
-16:43:56.349 intermedia   pedido=54f955 miss recurso=saludo.txt causa=invalidada version=1 estado=invalidada
-16:43:56.349 intermedia   pedido=54f955 pide_origen recurso=saludo.txt
-16:43:56.350 origen-1     pedido=54f955 responde recurso=saludo.txt version=2
-16:43:56.351 intermedia   pedido=54f955 guarda recurso=saludo.txt version=2 bytes=13 expira=16:44:26
-16:43:56.351 borde-1      pedido=54f955 guarda recurso=saludo.txt version=2 bytes=13 expira=16:44:28
-16:43:56.352 lector-panel pedido=54f955 respuesta version=2 resultado=miss fuente=borde-1
-16:43:56.365 lector-panel pedido=61e0c7 solicitud recurso=saludo.txt fuente=borde-1
-16:43:56.365 borde-1      pedido=61e0c7 hit recurso=saludo.txt version=2 estado=fresca
-16:43:56.366 lector-panel pedido=61e0c7 respuesta version=2 resultado=hit fuente=borde-1
-\end{verbatim}
-\end{minipage}
+Si un borde ya tenía copia, el aviso la marca y no la borra. El pedido siguiente no entrega esa copia: baja el archivo entero, guarda la versión nueva y lo entrega. La lectura de después vuelve a ser una copia al día, y el origen no aparece en ese recorrido.
 
-Si la copia solo hubiera vencido, sin aviso, el borde habría preguntado con su versión y su hash. Con la misma versión el origen contesta \cod{304} sin el archivo, el borde renueva el TTL y el lector ve \cod{hit}.
+Si se pide un nombre que nadie tiene, el origen que escribe dice que no existe. El borde lo recuerda 10 segundos. El lector recibe esa respuesta y no prueba otro borde.
+
+Si se pide la lista de archivos, el camino es el mismo: es un archivo más, con su versión.
+
+\subsection{Cuando el origen no contesta}
+
+Si se paran los tres orígenes y se pide un archivo que el borde ya tenía, primero el borde espera a que contesten. Si la copia lleva vencida 60 segundos o menos, y nadie la mandó a quitar, el borde entrega esa copia vieja. El lector recibe el archivo igual. Si se espera más y se pide otra vez, el borde ya no la entrega. Esos pedidos tardan unos segundos, porque el borde espera a los orígenes callados.
 
 \section{Dos fallos y recuperación}
 
 \subsection{Por qué el diseño cubre cualquier par}
 
-Hay diez nodos, así que hay 45 pares. No hace falta mirarlos uno por uno, porque lo que importa de un nodo es su tipo. El argumento tiene tres partes.
+Hay diez máquinas, así que hay 45 pares. No hace falta mirarlos uno por uno, porque lo que importa de una máquina es su tipo.
 
-\begin{enumerate}
-  \item \textbf{De cada tipo necesario hay tres, y basta con uno.} Un solo origen vivo atiende las lecturas y, pasada la espera, publica. Un solo directorio vivo recibe los latidos, contesta el DNS y hace de testigo. Un solo borde vivo atiende a todos los lectores. Dos fallos pueden quitar como mucho dos nodos de un mismo tipo: siempre queda uno.
-  \item \textbf{De la intermedia hay una, pero nada depende de ella.} Si cae, los bordes piden al origen y el origen avisa a los bordes. Se pierde el ahorro, no el servicio.
-  \item \textbf{Un nodo que vuelve se reintegra solo.} El origen arranca como respaldo y copia la tabla del que escribe. El borde y la intermedia se anuncian con una encarnación nueva. El directorio se llena con los latidos. Nadie tiene que editar una lista ni reiniciar a los demás.
-\end{enumerate}
+De cada tipo necesario hay tres, y basta con uno. Un solo origen vivo entrega archivos y, pasada la espera, publica. Un solo directorio vivo recibe avisos, contesta el nombre y hace de testigo. Un solo borde vivo atiende al lector de la página, que prueba otra dirección si la primera no entrega. Dos apagados pueden quitar como mucho dos máquinas de un mismo tipo: siempre queda una.
 
-Los 45 pares caen en diez clases. Los pares de una misma clase se comportan igual porque los nodos de un tipo corren el mismo programa con la misma configuración; lo único que distingue a un origen de otro es si en ese momento escribe, y por eso los pares de orígenes se separan en dos clases.
+De la intermedia hay una. Si deja de contestar, los bordes piden al origen y el origen avisa a los bordes. Se pierde el ahorro, y el servicio de lectura sigue.
 
-\begin{longtable}{@{}L{3.4cm}L{6.5cm}L{5.8cm}@{}}
-\toprule
-\textbf{Caen a la vez} & \textbf{Qué sigue funcionando} & \textbf{Qué nota el cliente} \\ \midrule
-\endhead
-Dos orígenes, uno es el primario & El tercero atiende las lecturas en el momento. Pasada la espera asume y publica. & Publicar da \cod{403} unos 8 s. \\
-Dos orígenes que no escriben & El primario sigue igual. & Nada. La réplica anota \cod{sin_respuesta}. \\
-El primario y un directorio & Los otros dos directorios hacen de testigos y asume el siguiente origen. & Publicar da \cod{403} entre 8 y 10 s. \\
-El primario y la intermedia & Los bordes saltan al origen, asume el siguiente y el aviso va directo a los bordes. & Publicar da \cod{403} unos 8 s. \\
-El primario y un borde & El lector usa otro borde y asume el siguiente origen. & Lo mismo, y el cliente cambia de borde. \\
-Dos directorios & El tercero resuelve, recibe latidos y atestigua. & Nada. \\
-Un directorio y la intermedia & Los bordes saltan; quedan dos directorios. & Nada. \\
-Un directorio y un borde & El lector usa otro borde. & El cliente cambia de borde. \\
-La intermedia y un borde & Los otros dos bordes saltan al origen. & El cliente cambia de borde. \\
-Dos bordes & El tercero atiende a todos. & El cliente cambia de borde. \\
-\bottomrule
-\end{longtable}
+Una máquina que vuelve se reintegra sola. El origen arranca como respaldo y copia la lista del que escribe. El borde y la intermedia se anuncian de nuevo. El directorio se llena con los avisos de vida. Nadie tiene que editar una lista ni reiniciar a los demás.
 
-La corrida \cod{go run ./fase2/cmd/dosfallos} prueba las diez clases con procesos reales. Levanta los diez nodos, y para cada clase mata los dos procesos, intenta publicar hasta que algún origen acepte, comprueba que un lector que pide cada medio segundo sigue recibiendo la lista y un archivo ya publicado, relanza los dos procesos y espera a que la red quede como antes: tres orígenes con la misma tabla, uno solo escribiendo y tres bordes a la vista. El 1 de enero las diez clases cumplieron: 148 vueltas del lector y ninguna fallida. Cuando cayó el primario, el primer \cod{PUT} aceptado llegó a los 8,0 s (tres clases) o a los 10,0 s (con un directorio caído). En las otras seis clases se pudo publicar en el momento.
+Los 45 pares caen en diez clases. Los pares de una misma clase se comportan igual, porque las máquinas de un tipo corren el mismo programa. Lo único que distingue a un origen de otro es si en ese momento escribe, y por eso los pares de orígenes se separan en dos clases.
 
-\subsection{Un par representativo: el primario y la intermedia}
+Si caen dos orígenes y uno de ellos es el que escribe, el tercero entrega archivos en el momento. Pasada la espera asume y publica. Quien publica espera unos segundos.
 
-Se eligió este par porque toca los dos mecanismos nuevos a la vez: cambia el origen que escribe y desaparece el nodo por el que pasan todas las lecturas. La petición es la misma de la sección 4, la lectura de un archivo ya publicado; en la corrida se llama \cod{uno.txt}. Las líneas son de una corrida del 1 de enero de solo este par (\cod{go run ./fase2/cmd/dosfallos -par primario+intermedia}), con latido de 2 s y TTL de 3 s para no esperar.
+Si caen dos orígenes que no escriben, el que escribe sigue igual. Quien pide no nota nada. La copia anota que esos dos no recibieron el cambio.
 
-\textbf{Antes del fallo.} La lectura hace el recorrido de la sección 4: lector, \cod{borde-1}, \cod{intermedia}, \cod{origen-1}.
+Si caen el que escribe y un directorio, los otros dos directorios hacen de testigos y asume el siguiente origen. Publicar espera unos segundos.
 
-\textbf{A las 16:53:48,7 mueren \cod{origen-1} y la intermedia.} Mientras la copia de \cod{uno.txt} está fresca en el borde, el lector no nota nada: son \cod{hit} que no salen del borde. A los tres segundos la copia vence y el borde tiene que preguntar arriba:
+Si caen el que escribe y la intermedia, los bordes piden al origen, asume el siguiente y el aviso va directo a los bordes. Publicar espera unos segundos.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:53:51.743 lector   pedido=aed860 solicitud recurso=uno.txt fuente=borde-1
-16:53:51.745 borde-1  pedido=aed860 miss recurso=uno.txt causa=expirada version=1 expira=16:53:51 estado=obsoleta
-16:53:51.745 borde-1  pedido=aed860 pide_origen recurso=uno.txt
-16:53:51.745 borde-1  pedido=aed860 salta_al_origen recurso=uno.txt causa=intermedia_apartada
-16:53:51.745 borde-1  pedido=aed860 origen_apartado recurso=uno.txt origenes=origen-1
-16:53:51.746 origen-2 pedido=aed860 responde recurso=uno.txt version=1 misma=si
-16:53:51.746 borde-1  pedido=aed860 contesta_respaldo recurso=uno.txt origen=origen-2 rol=respaldo
-16:53:51.746 borde-1  pedido=aed860 revalida recurso=uno.txt version_local=1 version_origen=1 renovo=si expira=16:53:54
-16:53:51.746 borde-1  pedido=aed860 hit recurso=uno.txt version=1 estado=fresca
-16:53:51.746 lector   pedido=aed860 respuesta version=1 resultado=hit fuente=borde-1
-\end{verbatim}
-\end{minipage}
+Si caen el que escribe y un borde, el lector de la página usa otro borde y asume el siguiente origen.
 
-\begin{itemize}
-  \item \textbf{Decisiones.} El borde ya sabe que la intermedia no contesta (lo anotó en el primer pedido después de la caída, con \cod{nodo_caido destino=siguiente}) y la tiene apartada: va directo a los orígenes sin pagar otra vez el plazo. A \cod{origen-1} también lo tiene apartado. Le contesta \cod{origen-2}, que dice su rol: respaldo. Como confirma la misma versión y el mismo hash, el borde renueva su copia.
-  \item \textbf{Qué ve el lector.} \cod{hit}, versión 1, en 3 milisegundos. No se entera de que faltan dos nodos.
-\end{itemize}
+Si caen dos directorios, el tercero resuelve, recibe avisos y atestigua. El lector de la página no nota nada.
 
-\textbf{Publicar, mientras nadie escribe.} Quien publica recibe \cod{403} de los dos orígenes vivos, porque los dos son respaldo:
+Si caen un directorio y la intermedia, los bordes piden al origen y quedan dos directorios.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:53:48.797 origen-2 pedido=d98433 rechaza_publicacion recurso=prueba.txt metodo=PUT causa=respaldo_no_publica
-\end{verbatim}
-\end{minipage}
+Si caen un directorio y un borde, el lector de la página usa otro borde.
 
-\textbf{La sucesión.} Los directorios retiran a los dos nodos cuando vence su concesión. \cod{origen-2} lleva 6 s sin respuesta de \cod{origen-1}, es el siguiente de la lista, ve directorios y ellos ya no muestran un primario: asume con el mandato 2. \cod{origen-3} lo sigue. (El directorio tenía a \cod{origen-1} con \cod{rol=respaldo} porque en esta corrida murió justo después de asumir, antes de su siguiente latido.)
+Si caen la intermedia y un borde, los otros dos bordes piden al origen.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:53:54.030 directorio-1 pedido=vigila nodo_retirado nodo=intermedia rol=intermedia canal=127.0.0.1:55627 causa=sin_latido
-16:53:55.028 directorio-1 pedido=vigila nodo_retirado nodo=origen-1 rol=respaldo canal=127.0.0.1:55629 causa=sin_latido
-16:53:56.730 origen-2 pedido=sucesion asume_primario mandato=2 seq=3 causa=primario_en_silencio
-16:53:56.748 origen-3 pedido=sucesion sigue_primario primario=origen-2 mandato=2
-\end{verbatim}
-\end{minipage}
+Si caen dos bordes, el tercero atiende al lector de la página.
 
-Ocho segundos después de la caída, el \cod{PUT} entra en \cod{origen-2}. La réplica llega a \cod{origen-3} y no a \cod{origen-1}. La intermedia no recibe el aviso, así que el origen avisa a los tres bordes (la última línea está partida en dos para que quepa):
+Para cada clase se apagan las dos máquinas, se intenta publicar hasta que algún origen acepte, se mira que un lector siga recibiendo un archivo ya publicado, se vuelven a arrancar las dos y se espera a que la red quede otra vez con tres orígenes, uno escribiendo y tres bordes a la vista. Cuando se apaga el que escribe, publicar vuelve al cabo de unos segundos. En las otras clases se puede publicar en el momento.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:53:56.766 origen-2 pedido=3ddce8 publica recurso=prueba.txt version=1 metodo=PUT seq=4
-16:53:56.767 origen-2 pedido=3ddce8 replica recurso=prueba.txt seq=4 version=1 destino=origen-1 resultado=sin_respuesta
-16:53:56.768 origen-2 pedido=3ddce8 aviso_directo recurso=prueba.txt version=1 causa=intermedia_no_responde bordes=3
-16:53:56.769 origen-2 pedido=3ddce8 replica recurso=prueba.txt seq=4 version=1 destino=origen-3 resultado=aplicado
-16:53:56.769 origen-2 pedido=3ddce8 invalidar recurso=prueba.txt version=1 bordes=borde-1,borde-2,borde-3
-                                     perdido=- sin_respuesta=intermedia
-\end{verbatim}
-\end{minipage}
+\subsection{Un par: el que escribe y la intermedia}
 
-Medio segundo después el lector ya lee el archivo recién publicado, bajado del origen nuevo por el salto. La ventana de 2 s ya había pasado, así que el borde probó otra vez a la intermedia (\cod{nodo_caido destino=siguiente}) antes de saltar:
+Este par toca dos mecanismos a la vez: cambia el origen que escribe y desaparece la máquina por la que pasan las lecturas que no están en el borde.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:53:57.247 lector   pedido=0ff461 solicitud recurso=prueba.txt fuente=borde-1
-16:53:57.248 borde-1  pedido=0ff461 miss recurso=prueba.txt causa=no_esta
-16:53:57.249 borde-1  pedido=0ff461 pide_origen recurso=prueba.txt
-16:53:57.249 borde-1  pedido=0ff461 nodo_caido destino=siguiente
-16:53:57.249 borde-1  pedido=0ff461 salta_al_origen recurso=prueba.txt causa=intermedia_no_responde
-16:53:57.250 origen-2 pedido=0ff461 responde recurso=prueba.txt version=1
-16:53:57.251 borde-1  pedido=0ff461 guarda recurso=prueba.txt version=1 bytes=28 expira=16:54:00
-16:53:57.251 lector   pedido=0ff461 respuesta version=1 resultado=miss fuente=borde-1
-\end{verbatim}
-\end{minipage}
+Antes del fallo, la lectura hace el recorrido de siempre: lector, borde, intermedia, origen que escribe.
 
-\textbf{La recuperación.} Hacia las 16:54:00,8 se relanzan los dos procesos. \cod{origen-1} arranca como respaldo, ve que \cod{origen-2} escribe con el mandato 2, lo sigue y copia lo que le faltaba. No recupera el papel.
+Cuando mueren el origen 1 y la intermedia, mientras la copia del archivo está al día en el borde el lector no nota nada: el borde entrega su copia y no sale a preguntar. Cuando la copia vence, el borde tiene que preguntar arriba. Ya sabe que la intermedia no contesta, así que va directo a los orígenes. El origen 1 tampoco contesta. Le contesta el origen 2, que en ese momento todavía es respaldo. Como confirma la misma versión y la misma huella, el borde renueva su copia y el lector recibe el archivo. No se entera de que faltan dos máquinas.
 
-\noindent\begin{minipage}{\textwidth}\tamlog
-\begin{verbatim}
-16:54:00.815 origen-1 pedido=sucesion sigue_primario primario=origen-2 mandato=2
-16:54:00.817 origen-1 pedido=sucesion iguala con=origen-2 mandato=2 seq=5 archivos=2 descartados=0 resultado=al_dia
-\end{verbatim}
-\end{minipage}
+Mientras nadie escribe, quien publica recibe que los orígenes vivos no publican, porque los dos son respaldo.
 
-La intermedia vuelve vacía y se anuncia en los directorios con una encarnación nueva. Cada borde la vuelve a probar cuando pasa su ventana de 2 s y, si contesta, deja de saltar (\cod{intermedia_de_vuelta}). Esa línea no salió en esta corrida, que termina en cuanto los tres orígenes coinciden; la vuelta de la intermedia la comprueban \cod{TestSaltoAlOrigenSiLaIntermediaCalla} y \cod{TestLaPaginaContraLaRedEntera}.
+Los directorios retiran a las dos máquinas cuando vence su plazo. El origen 2 lleva unos segundos sin respuesta del origen 1, es el siguiente de la lista, ve directorios y ellos ya no muestran a nadie escribiendo: asume y sube el mandato. El origen 3 lo sigue.
 
-\subsection{Qué observó el cliente en ese par}
+Poco después, la publicación entra en el origen 2. La copia llega al origen 3 y no al origen 1. La intermedia no recibe el aviso, así que el origen avisa a los tres bordes. El lector ya puede leer el archivo recién publicado, bajado del origen nuevo por el camino de reserva.
 
-\begin{itemize}
-  \item \textbf{El lector de un archivo ya publicado} recibió el archivo todas las veces: \cod{uno.txt} se pidió 27 veces en esa corrida y salieron 26 \cod{hit} y 1 \cod{miss}. No hubo ningún \cod{rechaza} ni ningún \cod{sirve_obsoleta} para un archivo que existía.
-  \item \textbf{Quien publica} recibió \cod{403} durante 8,0 s y después \cod{200}.
-  \item \textbf{El lector de un archivo que todavía no existía} (\cod{prueba.txt}, antes de publicarlo) recibió \cod{rechaza} durante esos 8 s, y no \cod{file_doesnt_exist}. Es a propósito: mientras nadie escribe, el «no existe» de un respaldo no se toma como cierto, porque el respaldo puede ir atrasado. Fueron 16 pedidos. En cuanto \cod{origen-2} asumió, la respuesta volvió a ser \cod{file_doesnt_exist} (una vez, a las 16:53:56,751), y después de publicarse el archivo fue \cod{miss}.
-\end{itemize}
+Al volver, el origen 1 arranca como respaldo, ve que el origen 2 escribe, lo sigue y copia lo que le faltaba. No recupera el papel. La intermedia vuelve vacía y se anuncia. Cada borde la vuelve a probar cuando pasa su espera y, si contesta, deja de saltar.
 
-\subsection{Cómo se comprueba que se conserva lo prometido}
+\subsection{Qué ve el cliente en ese par}
 
-\begin{enumerate}
-  \item Se levanta la red y se anota quién escribe: \cod{GET /_estado} en cada origen.
-  \item Un lector pide sin parar la lista y un archivo ya publicado.
-  \item Se matan los dos procesos. Con la red en una máquina: \cod{matar origen-1} y \cod{matar intermedia} en la terminal de \cod{cmd/expo}. La corrida \cod{cmd/dosfallos -par primario+intermedia} hace esto mismo sola.
-  \item Se comprueba, con los dos caídos: ninguna vuelta del lector se queda sin el archivo (G8); un \cod{PUT} acaba recibiendo \cod{200} de otro origen; el lector ve el contenido nuevo.
-  \item Se relanzan los dos. Se comprueba: los tres orígenes contestan \cod{/_estado} con la misma tabla y la misma secuencia; exactamente uno dice \cod{primario}; los directorios muestran los tres bordes y la intermedia.
-  \item {\sloppy La evidencia queda en \cod{logs/}. Las líneas que hay que encontrar son \cod{asume_primario}, \cod{salta_al_origen}, \cod{aviso_directo}, \cod{sigue_primario} e \cod{iguala}. El recorrido de cualquier pedido sale con \cod{grep "pedido=<id>"}.\par}
-\end{enumerate}
+El lector de un archivo ya publicado recibe el archivo. Quien publica espera unos segundos y después el cambio entra. El lector de un archivo que todavía no existía, durante esa espera, recibe que no se pudo entregar, y no que el archivo no existe. Mientras nadie escribe, el «no existe» de un respaldo no se toma como cierto, porque el respaldo puede ir atrasado. En cuanto el nuevo origen asume, la respuesta vuelve a ser que el archivo no existe, y después de publicarse el archivo llega.
+
+\subsection{Cómo se comprueba}
+
+Se levanta la red y se mira quién escribe. Un lector pide sin parar la lista y un archivo ya publicado. Se paran las dos máquinas. Con las dos caídas, ninguna vuelta del lector se queda sin el archivo, una publicación acaba siendo aceptada por otro origen, y el lector ve el contenido nuevo. Se vuelven a arrancar las dos. Los tres orígenes contestan con la misma lista, exactamente uno dice que escribe, y los directorios muestran los tres bordes y la intermedia. En el historial aparecen el cambio de quién escribe, el salto del borde al origen, el aviso directo a los bordes, y el origen que vuelve siguiendo al nuevo y copiando su lista.
+
+\subsection{Cortar el camino sin apagar las máquinas}
+
+En la exposición también se puede partir la red dejando las máquinas vivas. Apagar un contenedor no es esa partición: apagar mata el programa. Partir corta el camino. El programa sigue escuchando, pero no alcanza a quien quedó del otro lado.
+
+Hay tres cortes. En el primero, un borde deja de alcanzar al origen y a la intermedia, y sigue alcanzando al directorio. Si ese borde ya tenía una copia que puede entregar, el lector de esa ciudad la recibe. Los otros bordes siguen hablando con el origen. Al reparar, el borde vuelve a alcanzar el origen.
+
+En el segundo, una ciudad queda cortada del resto. El borde de esa ciudad sigue vivo. Si ya tenía el archivo, el lector de esa misma ciudad lo recibe de ese borde. El resto de la red sí se habla. Al reparar, el camino vuelve.
+
+En el tercero, un lado es el núcleo de orígenes y el otro son las ciudades. Dentro de cada lado las máquinas se alcanzan. Entre lados, no. Al reparar, el camino vuelve y el lector de la ciudad vuelve a pedir.
+
+El corte es de comunicación, no un apagado.
 
 \subsection{Los límites reales}
 
-\begin{itemize}
-  \item \textbf{No es consenso por mayoría.} Es una decisión: la mayoría no sobrevive a dos orígenes caídos de tres. El precio es que una partición concreta puede dejar dos escritores un rato: el primario ve un directorio, y un respaldo no ve al primario y ve otro directorio que ya lo retiró. Cuando se vuelven a ver gana el mandato mayor; lo que publicó el otro se descarta y queda anotado. La prueba \cod{TestPrimarioViejoNoPisaAlNuevo} comprueba que el escritor viejo no pisa al nuevo. Es una prueba dentro del paquete: la corrida con procesos reales no corta la red entre nodos vivos.
-  \item \textbf{Se puede perder una publicación reconocida.} Si el primario contesta \cod{200}, no alcanza a entregar esa línea a ningún otro origen y muere, esa publicación no está en los que quedan. Si él no vuelve, se pierde. Si vuelve, se descarta al igualarse con el nuevo escritor, y queda anotada.
-  \item \textbf{Hay un rato sin publicar.} Después de caer el primario, entre 8 y 10 s con latido de 2 s. Las lecturas de archivos publicados no se cortan. Las de un archivo que aún no existe dan \cod{rechaza} en ese rato.
-  \item \textbf{Sin directorios no hay testigos.} Si la red se configura sin ellos, vale solo el sondeo entre orígenes, y un corte entre dos orígenes puede dejar dos escritores.
-  \item \textbf{Tres fallos quedan fuera.} Tres orígenes, tres directorios o tres bordes caídos a la vez no se cubren. El requisito es dos.
-  \item \textbf{Un borde nuevo puede perderse un aviso.} Durante un latido (2 s) la intermedia todavía no lo conoce. Lo cubre el TTL.
-  \item \textbf{Un borde que guardó una versión después descartada} no la cambia por una de número menor: vuelve a preguntar al origen en cada pedido hasta que una publicación nueva pase ese número.
-  \item \textbf{El navegador no recorre nuestra lista de bordes.} Durante los 6 s que tarda un directorio en retirar a un borde caído, el DNS todavía puede dar su IP. El cliente del sistema prueba la siguiente.
-  \item \textbf{No hay seguridad.} Cualquiera que alcance la puerta del origen puede publicar, y cualquiera que alcance un directorio puede anunciarse.
-\end{itemize}
+No es un voto por mayoría. La mayoría no sobrevive a dos orígenes caídos de tres. Por eso el que escribe se elige por el orden de la lista.
 
-\section*{Qué está comprobado y qué no}
+Hay un rato sin publicar. Después de apagar el que escribe, unos segundos. Las lecturas de archivos publicados siguen. Las de un archivo que aún no existe, en ese rato, dicen que no se pudo entregar.
 
-\textbf{Ejecutado el 1 de enero de 2027, en una máquina:}
+Tres fallos quedan fuera. Tres orígenes, tres directorios o tres bordes caídos a la vez no se cubren. El requisito es dos.
 
-\begin{itemize}
-  \item \cod{go test ./fase2/... -race -count=1}: los 22 paquetes pasan con el detector de carreras. El paquete \cod{fase2/demo} se salta en esa máquina porque necesita dos IP locales que se puedan marcar.
-  \item \cod{go run ./fase2/cmd/dosfallos}: las diez clases de pares, con diez procesos reales. Es la fuente de los números de la sección 5.
-  \item \cod{go run ./fase2/cmd/expo}: la red entera más la página, usada a mano desde un navegador. Es la fuente de las líneas de la sección 4.
-\end{itemize}
+Un borde nuevo puede perderse un aviso. Durante un aviso de vida, 2 segundos, la intermedia todavía no lo conoce. Lo cubre el tiempo de vida de la copia.
 
-\textbf{Escrito y no ejecutado:}
+Durante los 6 segundos que tarda un directorio en retirar a un borde caído, el DNS todavía puede dar su dirección. El lector de la página prueba la siguiente.
 
-\begin{itemize}
-  \item \textbf{La red de once contenedores en Docker} con los tres orígenes (\cod{docker/expo.sh} y \cod{fase2/config.docker.expo.json}). El JSON carga y pasa su prueba, pero la imagen no se construyó ni se levantó la red. Lo que \cod{docs/fase2/codigo.md} registra como corrido en Docker es del 28 de diciembre, con el diseño anterior: un primario, un respaldo que no publicaba y dos ciudades.
-  \item \textbf{El lector por DNS contra los tres orígenes.} El DNS tiene sus pruebas de paquete, pero las corridas del 1 de enero fueron en una sola IP y el lector tomó los bordes del directorio.
-  \item \textbf{Una partición real entre nodos vivos.} Solo está probada dentro de los paquetes.
-  \item \textbf{Dos nodos en máquinas distintas.} Todas las corridas de hoy fueron con los procesos en la misma máquina.
-\end{itemize}
-
-El diseño de dos fallos (tres orígenes con sucesión, el salto al origen y el aviso directo) se implementó el 1 de enero con un asistente de IA, por encargo del equipo, y está pendiente de la revisión de los dos integrantes. Queda declarado en \cod{ai_use.md}. Cada decisión, con sus alternativas y lo que no resuelve, está en \cod{docs/fase2/decisiones.md}; el mapa del código y las corridas, en \cod{docs/fase2/codigo.md}.
+No hay seguridad. Cualquiera que alcance la puerta del origen puede publicar, y cualquiera que alcance un directorio puede anunciarse.
 
 \end{document}

@@ -532,3 +532,51 @@ func Test404DiceEnQueVersionSeBorro(t *testing.T) {
 		}
 	}
 }
+
+// El escritor anota un DELETE en versión 1 (nadie vivo tenía el archivo).
+// La réplica todavía tiene el archivo en versión 1, o en una más alta.
+// Al ponerse al día tiene que borrarlo: si no, cuando esa réplica escriba
+// otra vez, el archivo reaparece.
+func TestPuestaAlDiaBorraAunqueLaVersionNoSuba(t *testing.T) {
+	casos := []struct {
+		nombre  string
+		puts    int
+		version string
+	}{
+		{"misma versión", 1, "1"},
+		{"versión local más alta", 2, "1"},
+	}
+	for _, c := range casos {
+		t.Run(c.nombre, func(t *testing.T) {
+			p := montarPar(t, true)
+			for i := 0; i < c.puts; i++ {
+				if r := p.put("a.txt", "uno"); r.StatusCode != 200 {
+					t.Fatalf("PUT: %d", r.StatusCode)
+				}
+			}
+			p.esperarIguales()
+			p.apagarRespaldo()
+
+			p.prim.mu.Lock()
+			e := p.prim.est["a.txt"]
+			e.existe = false
+			e.hash = [32]byte{}
+			e.version = 1
+			_ = os.Remove(p.prim.ruta("a.txt"))
+			_, err := p.prim.apuntar("a.txt")
+			p.prim.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			p.levantarRespaldo(true)
+			g := getCanal(t, p.respCan, "a.txt", "")
+			if g.Estado != 404 || g.Cabeceras.Get(protocolo.CabVersion) != c.version {
+				t.Fatalf("la réplica tenía que borrar a.txt: %d v=%q", g.Estado, g.Cabeceras.Get(protocolo.CabVersion))
+			}
+			if _, err := os.Stat(filepath.Join(p.base, "respaldo", "a.txt")); err == nil {
+				t.Fatal("a.txt sigue en el disco de la réplica")
+			}
+		})
+	}
+}

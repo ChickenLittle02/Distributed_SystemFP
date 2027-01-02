@@ -2,7 +2,7 @@
 
 Notas para poder decir, con palabras propias, qué es el `canal` de un nodo, qué significa que los dos canales sean HTTP, cómo un mensaje viaja por `Pedir` / `Servir` sobre `transporte`, qué hacen las pruebas de `fase2/protocolo`, y cómo el origen numera, entrega y publica un archivo. Las revisiones de F2-S02 y F2-S04 (Rubén, 20 dic) usan este texto. El 21 dic se agregaron las notas de Go que hacen falta para leer el borde: pánico, `defer`, slice, `nil`, mapa y struct. El 22 dic se agregó la diferencia entre `:=` y `=`. El mismo día se agregó cuándo entra el colapso de la bajada, y por qué `TestColapsaCopiaVencidaUnSoloGet` frena el origen. El 26 dic se agregó por qué las pruebas del mismo nombre ausente y de la bajada invalidada también frenan el origen. El mismo día se agregó por qué la anotación del aviso no baja de versión. El 22 dic se agregó por qué las marcas de ausencia vencidas se purgan al guardar o al volcar. El mismo día se agregó qué es `copias`, qué es una marca sin bytes, por qué ocupa 0 y por qué LRU no la sacaba. El mismo día se agregó qué significa un `304` de `siguiente`, por qué el hash solo se comparaba en el `200`, cuál era el problema, y los códigos HTTP de esta fase. El mismo día se agregó cómo quedó la reconciliación: baja el archivo y compara el hash. El mismo día se agregó qué es `volcar`, por qué hay que llamarlo, por qué un `hit` sin volcar deja mal quién sale primero si después hay que expulsar, y qué significa que `Pedir` saque una marca de ausencia vencida de memoria sin volcar. El mismo día se agregó cómo quedó el punto (2): el `hit` y esa marca llaman a `volcar`.
 
-El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El 30 dic se agregó que un mensaje ilegible no entra en esa regla. El mismo día se agregó que un `503 rechaza` de `siguiente` sí aplica el límite. El mismo día se agregó que al cargar el volumen se recalcula el hash, y que un `sirve_obsoleta` en la reconciliación no tira la copia. El mismo día se agregó que la sección 5 nombra hasta cuándo el primario está apartado. El mismo día se agregó que la sección 7 nombra la copia marcada, las cinco ramas y `respaldo_no_confirma`. El mismo día se agregó que la sección 8 separa el mensaje ilegible del aviso y el del `GET`. El 31 dic se agregó que F2-R17 nombra `arriba()`, prueba el `500` del primario y deja el límite de los 150 ms. El mismo día se agregó que la receta de Docker usa `config.docker.json` y nombra tres ejecutables. El mismo día se agregó que `Recibir` aparta el largo que anuncia el otro lado, y que esa reserva queda como límite. El mismo día se agregó que el aviso no anota un nombre nunca pedido, y que un `X-Version` ilegible no aplica. El mismo día se confirmó F2-S01: si el historial no puede escribir el `.log`, el fallo se ve. El mismo día se confirmó F2-S02: el HTTP de los dos canales, y que un puerto cerrado no reintenta. El mismo día se confirmó F2-S03: la tabla nativa cita el mapa de Ray y no lo copia. El mismo día se confirmó F2-S04: el origen HTTP, y que el `DELETE` de un archivo que no existe deja su línea. El mismo día se confirmó F2-S05: el navegador pide el archivo a un borde fijo. El mismo día se confirmó F2-S06: el aviso de invalidación, y que si el estado no se guarda el aviso sale igual. El mismo día se confirmó F2-S07: la revalidación por HTTP. El mismo día se confirmó F2-S08: el selector de fuente, y que el cliente no habla con el origen. El mismo día se confirmó F2-S09: las pruebas del origen. El mismo día se revisó F2-S10: el diagrama nativo. El mismo día se agregó que el diagrama y el informe finales muestran el sistema de después del 1 de enero. El mismo día, más tarde, se dejó escrito que esas dos piezas van antes de la exposición. El mismo día, más tarde aún, se dejó escrito que el informe final incluye el código de la exposición. El mismo día se revisó F2-S12: el protocolo de la sección 1. El 1 ene se re-revisó esa casilla: las cuatro observaciones quedan cerradas. El mismo día se revisó F2-S13: la identidad, el `pedido_id` y la lista de la sección 2. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día se revisó F2-S14: reintentos y duplicados de la sección 3. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día se revisó F2-S15: aviso perdido, vuelta y confianza de la sección 4. El 1 ene se re-revisó esa casilla: las cuatro observaciones quedan cerradas. El mismo día se revisó F2-S19: el DNS de la CDN, y el lector que abre el nombre como un navegador. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día el tablero pide una prueba de agregar y quitar ciudades, si no complica de más. El mismo día se confirmó F2-S20: el navegador abre el nombre de la CDN, y el `hit` no llega al origen. El mismo día se confirmó F2-S21: varios bordes piden a la vez, y cada uno recibe el suyo. El mismo día se confirmó F2-S22: el respaldo es el mismo programa, y no publica. El 1 ene se llenó `config.docker.json` con el respaldo, y la receta plana de Docker levanta ese proceso. El mismo día se confirmó F2-S23: quien publica entrega la línea al respaldo. El mismo día se revisó F2-S24: la versión y la bitácora sobreviven al proceso. El mismo día se revisó F2-S11: las filas de Samy de la tabla nativa. El mismo día se confirmó F2-S16: el disclosure de la fase 2 nombra las dos herramientas. El mismo día se confirmó F2-J09: las dos ciudades en Docker, el `hit` no llega al origen, y al apagar un borde el pedido sale del otro. El mismo día se revisó F2-J14: las seis decisiones que el README dejó abiertas. El mismo día se confirmó F2-J16: con el respaldo apagado la cola se pide al volver, y con el primario apagado el borde lee del respaldo. El mismo día se recorrió F2-R13: el código de Samy, sus comentarios y las decisiones que faltan. El mismo día, más tarde, se recorrió F2-J08: el checklist de la fase 2, del lado de Rubén. El mismo día se decidió que la anotación del aviso se queda mientras la bajada que él soltó no haya vuelto. El 30 dic se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18. El 26 dic se agregó cómo se levanta la topología de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se agregó F2-J01: un proceso manda una línea a otro y los dos la anotan. El mismo día se agregó por qué tres pruebas del colapso frenan el origen hasta ver a quien se une. El mismo día se agregó F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se agregó F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se agregó F2-J03: el texto congelado de invalidar y de revalidar, y la expulsión vista en el log. El mismo día se agregó qué significa que una invalidación perdida quede en el historial: las tres huellas, qué ve el origen por el socket y por qué existe `PerderAvisos`. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados.
+El 22 dic se agregó qué hace el nodo pegado al origen cuando el primario no contesta: un intento al respaldo, la ventana de 2 s, y por qué un `404` no se prueba en el otro. El mismo día se agregó por qué el plazo y la ventana son dos claves, y por qué un JSON sin `ventana_primario_segundos` no arranca con ventana 0. El mismo día se agregó cómo entra `STALE_LIMIT` cuando nadie de arriba contesta. El 30 dic se agregó que un mensaje ilegible no entra en esa regla. El mismo día se agregó que un `503 rechaza` de `siguiente` sí aplica el límite. El mismo día se agregó que al cargar el volumen se recalcula el hash, y que un `sirve_obsoleta` en la reconciliación no tira la copia. El mismo día se agregó que la sección 5 nombra hasta cuándo el primario está apartado. El mismo día se agregó que la sección 7 nombra la copia marcada, las cinco ramas y `respaldo_no_confirma`. El mismo día se agregó que la sección 8 separa el mensaje ilegible del aviso y el del `GET`. El 31 dic se agregó que F2-R17 nombra `arriba()`, prueba el `500` del primario y deja el límite de los 150 ms. El mismo día se agregó que la receta de Docker usa `config.docker.json` y nombra tres ejecutables. El mismo día se agregó que `Recibir` aparta el largo que anuncia el otro lado, y que esa reserva queda como límite. El mismo día se agregó que el aviso no anota un nombre nunca pedido, y que un `X-Version` ilegible no aplica. El mismo día se confirmó F2-S01: si el historial no puede escribir el `.log`, el fallo se ve. El mismo día se confirmó F2-S02: el HTTP de los dos canales, y que un puerto cerrado no reintenta. El mismo día se confirmó F2-S03: la tabla nativa cita el mapa de Ray y no lo copia. El mismo día se confirmó F2-S04: el origen HTTP, y que el `DELETE` de un archivo que no existe deja su línea. El mismo día se confirmó F2-S05: el navegador pide el archivo a un borde fijo. El mismo día se confirmó F2-S06: el aviso de invalidación, y que si el estado no se guarda el aviso sale igual. El mismo día se confirmó F2-S07: la revalidación por HTTP. El mismo día se confirmó F2-S08: el selector de fuente, y que el cliente no habla con el origen. El mismo día se confirmó F2-S09: las pruebas del origen. El mismo día se revisó F2-S10: el diagrama nativo. El mismo día se agregó que el diagrama y el informe finales muestran el sistema de después del 1 de enero. El mismo día, más tarde, se dejó escrito que esas dos piezas van antes de la exposición. El mismo día, más tarde aún, se dejó escrito que el informe final incluye el código de la exposición. El mismo día se revisó F2-S12: el protocolo de la sección 1. El 1 ene se re-revisó esa casilla: las cuatro observaciones quedan cerradas. El mismo día se revisó F2-S13: la identidad, el `pedido_id` y la lista de la sección 2. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día se revisó F2-S14: reintentos y duplicados de la sección 3. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día se revisó F2-S15: aviso perdido, vuelta y confianza de la sección 4. El 1 ene se re-revisó esa casilla: las cuatro observaciones quedan cerradas. El mismo día se revisó F2-S19: el DNS de la CDN, y el lector que abre el nombre como un navegador. El 1 ene se re-revisó esa casilla: las tres observaciones quedan cerradas. El mismo día el tablero pide una prueba de agregar y quitar ciudades, si no complica de más. El mismo día se confirmó F2-S20: el navegador abre el nombre de la CDN, y el `hit` no llega al origen. El mismo día se confirmó F2-S21: varios bordes piden a la vez, y cada uno recibe el suyo. El mismo día se confirmó F2-S22: el respaldo es el mismo programa, y no publica. El 1 ene se llenó `config.docker.json` con el respaldo, y la receta plana de Docker levanta ese proceso. El mismo día se confirmó F2-S23: quien publica entrega la línea al respaldo. El mismo día se revisó F2-S24: la versión y la bitácora sobreviven al proceso. El mismo día se revisó F2-S11: las filas de Samy de la tabla nativa. El mismo día se confirmó F2-S16: el disclosure de la fase 2 nombra las dos herramientas. El mismo día se confirmó F2-J09: las dos ciudades en Docker, el `hit` no llega al origen, y al apagar un borde el pedido sale del otro. El mismo día se revisó F2-J14: las seis decisiones que el README dejó abiertas. El mismo día se confirmó F2-J16: con el respaldo apagado la cola se pide al volver, y con el primario apagado el borde lee del respaldo. El mismo día se recorrió F2-R13: el código de Samy, sus comentarios y las decisiones que faltan. El mismo día, más tarde, se recorrió F2-J08: el checklist de la fase 2, del lado de Rubén. El mismo día se decidió que la anotación del aviso se queda mientras la bajada que él soltó no haya vuelto. El 30 dic se agregó qué comprueban las pruebas de F2-R07. El mismo día se agregó qué hace `:=` y qué hace `=`. El mismo día se agregó qué comprueban las pruebas de F2-R18. El 26 dic se agregó cómo se levanta la topología de F2-J12: N y M salen de la configuración y cada nodo es un proceso. El mismo día se agregó F2-J01: un proceso manda una línea a otro y los dos la anotan. El mismo día se agregó por qué tres pruebas del colapso frenan el origen hasta ver a quien se une. El mismo día se agregó F2-J02: miss, bajada y hit con origen, borde y cliente en procesos separados. El mismo día se agregó F2-J10: publicar en el origen, leer por el borde, y el borde rechaza `PUT` y `DELETE`. El mismo día se agregó F2-J03: el texto congelado de invalidar y de revalidar, y la expulsión vista en el log. El mismo día se agregó qué significa que una invalidación perdida quede en el historial: las tres huellas, qué ve el origen por el socket y por qué existe `PerderAvisos`. El mismo día se corrió F2-J04: un borde apagado no impide el pedido, y la invalidación perdida queda en `logs/`. El mismo día se corrió F2-J05: partición de `borde-1` contra el origen, `sirve_obsoleta` dentro de `STALE_LIMIT` y `rechaza` fuera. El mismo día se corrió F2-J13: las tres pautas con N=3, M=4 y procesos separados. El 1 ene, más tarde, se dejó escrito que todo lo que implementen Rubén y Samy corre en los nodos Docker y que esa red admite particiones: cortar el camino con los nodos vivos, distinto de `docker stop`. El mismo día Rubén revisó EXP-J01: las pantallas de la exposición, y que el lector usa el DNS cuando cada borde tiene su IP. El mismo día, más tarde, se construyó la imagen Docker de la exposición y se corrió EXP-R04. El mismo día se levantó la red de once nodos de EXP-R05. El mismo día se implementó EXP-J16: partir esa red con los nodos vivos. El mismo día, después, se dejó escrita la idea de conservar la versión más alta al sincronizar, con un solo escritor, y EXP-R06 anota que hay que revisarla cuando vuelve a haber origen. El mismo día se dejó escrito que el núcleo de orígenes no se parte, salieron las casillas que valoraban esa partición, y EXP-R06 pasa a ser la caída del origen, la asunción y la vuelta. El 2 ene se agregó que la exposición tiene que probar también los fallos que internet puede provocar, y el tablero suma EXP-J17–J32.
 
 La fase 1 no se describe aquí. Sus notas están en `docs/explicaciones.md`. El mapa del código nativo es `docs/fase2/codigo.md`. Las decisiones son `docs/fase2/decisiones.md`.
 
@@ -1065,6 +1065,8 @@ Los comentarios públicos del origen (`Nombre`, `Origen`, `Nuevo`, `Handler`) di
 
 La decisión está en `docs/fase2/decisiones.md`, entradas del 28 dic «Observaciones de Rubén sobre el origen: qué cambió y qué queda como límite» y del 31 dic «F2-S04: las dos observaciones del origen HTTP quedan cerradas». La prueba es `TestCanalRevalidaTrasPutIgualYTrasDelete`.
 
+El 1 ene ese contrato cambió para el nombre que nadie vivo tiene: el `DELETE` sigue contestando `404`, y además anota el borrado. Borrar otra vez lo ya borrado sigue sin cambiar nada. Sección «El `DELETE` sin copia viva deja el borrado anotado».
+
 ## El navegador pide el archivo a un borde fijo
 
 El lector no tiene que ser nuestro `cmd/cliente`. Un navegador abre `http://127.0.0.1:8001/apunte.txt`. Esa es la dirección de `borde-1`. No hay DNS ni selector: el borde está fijo.
@@ -1617,6 +1619,8 @@ Publicar desde la página es lo mismo que publicar con `curl`: el `PUT` o el `DE
 
 La página no es un proxy. Cuando el lector de la página pide un archivo, lo pide él, como un cliente más, y enseña lo que recibió.
 
+El 2 ene revisé la pantalla de directorios. Levanté la red Docker, abrí `http://localhost:8080` y entré en Directorios. Vi los nodos vivos, el rol, la dirección, el canal, una columna por directorio y la concesión de 6 s. La página enseña lo que cada directorio tiene de `GET /_nodos`. El directorio no elige al primario: guarda lo que cada nodo dice de sí mismo. Un nodo desaparece cuando pasa esa concesión sin latir. Con eso doy EXP-S01 por revisada.
+
 ## Las lecturas no son pedidos
 
 Para enseñar qué hay en una caché no sirve pedir los archivos. Un pedido cambia la caché: mueve el archivo al final del orden LRU, puede bajarlo de arriba, y deja `hit` o `miss` en el historial. Mirar cambiaría lo que se mira.
@@ -1631,9 +1635,11 @@ El estado de una copia es una de cuatro palabras. `fresca`: está dentro del TTL
 
 El lector de la página solo conoce el nombre `cdn.ejemplo.com`. Pregunta al DNS de la CDN, recibe las IP de los bordes vivos y pide a la primera. No elige borde y no tiene la lista. Es el mismo código de `cmd/cliente -dns`.
 
-En una sola máquina eso no funciona: todos los bordes tienen la misma IP y el DNS no da puertos. Ahí el lector toma los bordes vivos del directorio. La pantalla lo dice.
+Eso no funciona cuando todos los bordes tienen la misma IP: el DNS da una IP y no un puerto. Pasa en la corrida local de `127.0.0.1`. Ahí el lector toma los bordes vivos del directorio. La pantalla lo dice. En Docker, aunque sea una sola máquina, cada contenedor tiene su IP y el lector usa el DNS. Varias máquinas físicas, con una IP cada una, harían lo mismo; el tablero no pide esa corrida.
 
 Cada lectura enseña el `pedido_id`. Un clic lleva al historial de ese pedido: la línea del lector, las del borde, las de la intermedia y la del origen, en orden. En un `hit` no hay línea del origen, y eso se ve.
+
+El 2 ene revisé el lector de la página. En la red Docker el Lector pidió `http://cdn.ejemplo.com/uno.txt`. Solo conoce ese nombre: pregunta al DNS y pide a la IP que le dan. El primer pedido fue `miss` y trajo `primer archivo`. El segundo fue `miss` en otro borde, porque el DNS reparte. El tercero fue `hit` en el mismo borde. `no-esta.txt` dio `file_doesnt_exist`. Listar trajo `indice.txt`. Con los tres orígenes parados, dentro de `STALE_LIMIT` salió `sirve_obsoleta` y el archivo igual llegó; pasado el límite, `rechaza`. El `pedido_id` del `hit` no tiene línea del origen. Abrir `http://cdn.ejemplo.com/alto.txt` en Firefox de esta máquina es otro camino: el DNS de Ubuntu todavía no conoce ese nombre. Con eso doy EXP-S02 por revisada.
 
 ## Dar de alta un borde que no estaba
 
@@ -1653,5 +1659,131 @@ Con Docker cada nodo es un contenedor, con su IP. Los tres bordes están en tres
 
 Sin Docker son once procesos en la misma máquina. No hay ciudades. Sirve para ensayar y para probar la página. Se levanta con `go run ./fase2/cmd/expo`.
 
-La parte de Docker todavía no se corrió: faltaba descargar las imágenes base. Lo que se probó, con procesos de verdad, es la versión sin Docker.
+El 1 ene, más tarde, se construyó la imagen `p20:expo` y se corrió EXP-R04: un `docker run` fue un nodo, la página leyó el origen, la caché y el directorio, y el historial salió igual en `docker logs` y en `logs/<nodo>.log`. El mismo día se levantó la red de once nodos: tres ciudades, DNS, réplica y las órdenes de parar, arrancar, agregar y quitar. El mismo día se añadieron las órdenes para partir esa red con los nodos vivos.
+
+El 2 ene Firefox no abría `http://localhost:8080`. El panel sí contestaba dentro de `p20`. En esta máquina Windscribe tenía el cortafuegos encendido: deja pasar `localhost` y el túnel, y tira el resto. Docker publica el 8080 en `localhost`; el reenvío hacia `172.28.0.40` ya no es `localhost`, y Windscribe lo tiraba. Por eso `curl` conectaba y se quedaba sin bytes. `docker/p20-lan.sh` deja pasar la red `172.28.0.0/16`. Después de correrlo, la página llega al navegador de esta máquina.
+
+## El núcleo de orígenes no se parte; caída, asunción y vuelta
+
+En la red de la exposición los tres orígenes viven juntos: `172.28.0.10`, `172.28.0.11` y `172.28.0.12`, dentro de `172.28.0.0/24`. Es la misma red Docker. Mientras nadie ponga reglas `iptables` entre ellos, se alcanzan.
+
+Las órdenes de EXP-J16 no cortan ese núcleo. `partir borde-origen` aísla una caché. `partir ciudad N` corta una ciudad. `partir lados` separa el núcleo de las ciudades, y dentro del núcleo el tráfico sigue. Por eso ahora no hay partición entre orígenes: haría falta un corte que esas órdenes no hacen.
+
+Las casillas que valoraban esa partición salieron del tablero. Queda EXP-R06: el origen se cae, una réplica asume, el origen vuelve y se sincroniza.
+
+El recorrido de hoy es este. `origen-1` deja de existir. `origen-2` asume, si le toca. `origen-1` vuelve, arranca como réplica y copia la tabla del escritor actual. Lo que `origen-1` tenía y el escritor no tiene se descarta (`descarta_divergente`).
+
+Eso pierde un archivo que solo estaba en el disco de `origen-1`, porque la réplica no lo había recibido. La propuesta: al volver, `origen-1` ofrece esos nombres al escritor; si el escritor no los cambió desde que asumió, los adopta y los replica; después `origen-1` se iguala. Si el escritor ya cambió el nombre, manda su versión. Si `origen-1` no vuelve, el archivo sigue perdido, salvo que el `PUT` espere a una réplica.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada «El núcleo de orígenes no se parte; caída, asunción y vuelta». El 1 ene, más tarde, el código cerró esa brecha: el `PUT` espera a una réplica, el origen busca en las réplicas si no tiene el archivo, y al volver ofrece lo que el escritor no tiene. Sección siguiente.
+
+## El `PUT` espera a una réplica; si el origen no tiene el archivo, lo busca
+
+Hasta hoy el `PUT` se daba por bueno cuando el origen había escrito su disco. La réplica podía no haber recibido la línea. Si el origen caía y no volvía, el archivo se perdía.
+
+Ahora la publicación espera. Si una réplica guardó la línea, el `PUT` contesta `200` y `X-Respaldo` dice `aplicado`. Si las réplicas están apagadas, el primario sigue publicando: EXP-J08 lo pide, y `X-Respaldo` dice `sin_respuesta`. En la corrida de Docker, `PUT busca.txt` con las tres réplicas vivas dejó `origen-2=aplicado,origen-3=aplicado`. Con `origen-2` y `origen-3` parados, `PUT sigue.txt` contestó `200` y `sin_respuesta`.
+
+Si el origen no tiene un archivo, ya no contesta enseguida que no existe. Pregunta a las réplicas. Si alguna lo tiene, lo adopta y lo sirve. Si ninguna lo tiene, entonces sí: `404` y `file_doesnt_exist`. En Docker, con `origen-1` parado y `origen-2` ya escritor, `GET solo.txt` dio `404` porque nadie vivo lo tenía; `GET nadie.txt` también. Un borrado que el origen recuerda no se busca: si no, una réplica atrasada resucitaría el archivo.
+
+Cuando el origen caído vuelve, ofrece al escritor los nombres que él tiene. El escritor los adopta. Después el que volvió se iguala. En Docker, al volver `origen-1`, `GET solo.txt` y `GET sigue.txt` en `origen-2` dieron `200`. El historial dice `ofrece … resultado=adoptado` y `recupera_de_replica`.
+
+La búsqueda de un archivo que el escritor perdió y una réplica todavía tiene está en las pruebas `TestOrigenBuscaEnReplicaSiNoTieneElArchivo` y `TestGrupoBuscaEnReplicaSiElEscritorNoTieneElArchivo`, con n = 2, 3 y 4. En Docker, parar el escritor para quitarle el archivo hace que otro asuma y copie de la réplica: ese camino es la sucesión, no la búsqueda.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada «El `PUT` espera a una réplica; si el origen no tiene el archivo, lo busca».
+
+## El `DELETE` sin copia viva deja el borrado anotado
+
+Si el escritor nuevo ya había borrado un archivo, la vuelta no lo recupera. Faltaba el caso en que el archivo solo estaba en el origen caído: el escritor nuevo no lo tiene, nadie vivo lo tiene, y el `DELETE` contestaba `404` sin dejar constancia. Al volver, la oferta lo recuperaba.
+
+Ahora ese `DELETE` sigue contestando `404`, y además anota el borrado. El `GET` siguiente lleva `X-Version`. Cuando el origen caído vuelve, el escritor ya sabe que ese nombre está borrado y no lo adopta.
+
+En Docker: `PUT solo.txt` con las réplicas apagadas; cae `origen-1`; asume `origen-2`; `DELETE solo.txt` da `404` con `X-Version: 1` y el historial `causa=sin_copia_viva`. Vuelve `origen-1` con `solo.txt` en su disco. `GET solo.txt` sigue en `404`. `origen-1` anota `descarta_divergente recurso=solo.txt@v1`.
+
+Borrar otra vez un nombre que ya estaba borrado no cambia nada: `404` y una línea `responde`.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada «El `DELETE` sin copia viva deja el borrado anotado».
+
+## Al ponerse al día, el `DELETE` borra el archivo aunque la versión no suba
+
+Al volver, el origen se iguala con el escritor y copia también los nombres borrados. En Docker eso ya se veía: `origen-1` volvió y `solo.txt` quedó borrado.
+
+Faltaba la puesta al día por bitácora. `aplicar` dejaba quieta una línea cuya versión no era mayor que la local. El `DELETE` sin copia viva deja versión 1. Una réplica que todavía tenía el archivo en versión 1, o en versión 2, se quedaba con el archivo. Si esa réplica asumía después, `escanear` veía el archivo en disco y lo volvía a servir.
+
+Ahora un `DELETE` se aplica si el nodo todavía tiene el archivo. Un `PUT` sigue sin pisar una versión local igual o mayor.
+
+En la prueba, la réplica tenía `a.txt` y el primario anotó el borrado en versión 1. Al ponerse al día, el `GET` de la réplica dio `404` y el archivo salió de su disco. Eso se hizo con la versión local 1 y con la versión local 2.
+
+En Docker: el mismo recorrido del `DELETE` sin copia viva; vuelve `origen-1` y `solo.txt` está borrado en los dos; cae `origen-2`; asume `origen-1` con mandato 3; `GET solo.txt` sigue en `404` con `X-Version: 1`.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada «Al ponerse al día, el `DELETE` borra el archivo aunque la versión no suba».
+
+## Al sincronizar, la versión más alta, con un solo escritor
+
+El proyecto ya decidió un solo escritor. El respaldo no publica. Con tres orígenes sigue habiendo uno solo que escribe a la vez.
+
+Mientras eso se cumpla, al sincronizar los nodos se conserva la versión más alta. Ese número lo sube el único escritor. Un `PUT` lo sube. Un `DELETE` también lo sube: la versión más alta de un archivo borrado es ese borrado.
+
+Esta idea queda escrita. El código de hoy no cambia. EXP-R06 la revisa cuando el origen vuelve y se pone al día con el que asumió. La decisión está en `docs/fase2/decisiones.md`, entrada «Al sincronizar, la versión más alta, con un solo escritor».
+
+## La vuelta copia el archivo modificado, y ofrece la versión más alta
+
+Había dos casos de la sincronización que el código ya hacía y que no tenían una prueba propia.
+
+El primero: `origen-1` cae, `origen-2` asume y modifica `cambia.txt`, que ya existía. Al volver, `origen-1` se iguala y copia esa versión. En la prueba, con n = 2, 3 y 4, el que volvió quedó con el cuerpo nuevo y la versión 2. En Docker, `origen-1` anotó `iguala con=origen-2` y el `GET` de `cambia.txt` dio `dos` en los dos.
+
+El segundo: las réplicas estaban apagadas cuando se modificó `alto.txt`. El escritor cae, otro asume y todavía tiene la versión vieja. Al volver, el que tenía la versión 2 la ofrece; el escritor la adopta. Sin esa oferta, igualarse copiaría la versión vieja. En Docker, antes de que volviera `origen-2`, `GET alto.txt` dio `vieja` versión 1; después, los dos dieron `nueva` versión 2, y el historial dice `ofrece … version=2 resultado=adoptado`.
+
+La decisión está en `docs/fase2/decisiones.md`, entrada «Pruebas de la vuelta: archivo modificado y versión más alta».
+
+## EXP-J16, partir la red Docker
+
+Una partición no apaga el programa. `borde-1` sigue en `docker ps`, `docker top` enseña el proceso `borde`, y el ping al origen falla. Eso es el corte.
+
+Hay tres órdenes. `partir borde-origen` deja a un borde sin camino al origen ni a la intermedia; todavía habla con el directorio y puede servir lo que ya tiene. `partir ciudad N` separa ese `/24` del resto: el borde de esa ciudad habla con un lector de la misma ciudad, y no con el origen. `partir lados` deja el núcleo (`172.28.0.0/24`) de un lado y las ciudades del otro; dentro de cada lado el ping sigue.
+
+`reparar` borra las reglas. El ping vuelve. `parar` es otra cosa: apaga el contenedor.
+
+## EXP-R05, la red de once nodos
+
+`docker/expo.sh levantar` arranca la red de la exposición: tres directorios, tres orígenes, la intermedia, tres bordes (cada uno en su ciudad) y la página. Cada ciudad es un `/24`. El DNS le da a cada lector primero el borde de su ciudad.
+
+Parar un borde es `docker stop`: deja de latir y, pasada la concesión, el DNS deja de darlo. El lector de esa ciudad pide a otro borde. Arrancarlo lo devuelve con la misma IP.
+
+Si se para el origen que escribe, a los pocos segundos asume el siguiente de la lista. Si se para un respaldo, el primario sigue publicando y anota que esa réplica no contestó; al volver, el respaldo pide lo que le faltó.
+
+El primer intento de levantar la red falló en esta máquina porque la ruta del proyecto tiene un espacio. El guion partía el montaje de la carpeta. Ya pasa cada opción de Docker entera.
+
+## EXP-R04, la imagen en Docker
+
+La imagen de la exposición trae cinco programas: origen, borde, directorio, la página y un lector de línea de órdenes. Arrancar un contenedor arranca uno de ellos. El historial de ese nodo se ve de dos maneras que dicen lo mismo: `docker logs` y el archivo `logs/<nodo>.log`.
+
+Las lecturas de la página viajan por el canal, igual que el resto de los mensajes entre nodos. Un `wget` al puerto del canal no sirve: ese puerto espera el mensaje con el largo delante. La página sí habla ese formato, y en la corrida enseñó el estado del origen, las copias del borde y la lista del directorio. Mirar no dejó línea nueva en el historial.
+
+En Docker el lector de la página pregunta `cdn.ejemplo.com`. En esta corrida el DNS le dio `172.28.1.21` y el segundo pedido fue `hit`.
+
+## EXP-J01, revisada del lado de Rubén
+
+El 1 ene Rubén leyó la decisión de las pantallas contra el código. De acuerdo: seis pantallas, la página no es proxy, una sola intermedia. El lector usa el DNS cuando cada borde tiene su IP. El directorio es el atajo de la corrida local con una sola IP, no el de Docker. La casilla sigue abierta hasta que Samy la lea.
+
+## Todo lo nuevo corre en Docker y admite particiones de red
+
+Antes de seguir implementando, el tablero deja una regla para los dos: lo que hagan Rubén y Samy, en la exposición y en el resto del proyecto, tiene que funcionar con los nodos definidos en Docker. Cada nodo es un `docker run`, con su IP y el JSON de esa red. Ensayar en `127.0.0.1` sigue valiendo para probar la página; no cierra la pieza.
+
+En esa misma red tiene que ser posible partirla. Una partición deja los programas vivos y corta el camino: el origen y el borde siguen encendidos, y el mensaje no pasa. `docker stop` apaga el nodo; eso es otra cosa. El diseño ya lo distingue en `docs/fase2/diseno-nativo.md`, sección 7. F2-J05 hizo ese corte con cables TCP en una máquina. En Docker el corte es `iptables` dentro de cada contenedor: `docker/expo.sh partir borde-origen`, `partir ciudad N`, `partir lados`, y `reparar`. En esta máquina el `iptables` del anfitrión pide root; el del contenedor, con `NET_ADMIN`, no.
+
+La ficha F3-R05 usa esa partición. El núcleo de orígenes no se parte con esas órdenes. La decisión está en `docs/fase2/decisiones.md`, entrada «Todo lo nuevo corre en Docker y admite particiones de red».
+
+## La exposición prueba los fallos que internet puede provocar
+
+La red Docker de la exposición ensaya lo que pasaría si estas mismas máquinas estuvieran en internet. En internet una máquina puede caerse, y dos máquinas vivas pueden dejar de alcanzarse. El programa ve las dos cosas igual: el otro no contestó. Por eso la exposición tiene que provocar las dos, y mirar qué recibe el lector y quien publica.
+
+Hoy se puede apagar un borde, el origen que escribe y una réplica. También se puede cortar un borde del origen, una ciudad, o el núcleo de las ciudades. Esas órdenes no parten el núcleo por dentro. En internet los tres orígenes y los tres directorios podrían estar en sitios distintos, y un corte ahí sí puede pasar.
+
+Tampoco se mira todavía, en esos tres cortes, qué entrega el lector. La corrida del 1 ene comprobó que el proceso seguía vivo y que el ping fallaba. Falta ver el archivo, la publicación y la vuelta del camino.
+
+Hay cortes de un solo sentido: un lado manda y la vuelta no llega. En internet eso pasa. El diseño lo nombra. La red Docker de la exposición no tiene orden para provocarlo.
+
+Hay retrasos: el mensaje llega, pero tarde, más allá del plazo de 2 segundos. El que llama puede tratarlo como silencio. Un directorio puede retirar a una máquina que sigue viva. Eso tampoco se ha corrido en esta red.
+
+Las casillas nuevas están en `schedule.md`, EXP-J17–J32. EXP-J17 pide las órdenes. Las demás son las corridas. El código de hoy no cambia. La decisión está en `docs/fase2/decisiones.md`, entrada «La exposición prueba los fallos que internet puede provocar».
 

@@ -130,7 +130,7 @@ func AbrirEnGrupo(cfg *config.Config, nombre string) (*Origen, error) {
 		return nil, err
 	}
 	o := &Origen{cfg: cfgYo, nombre: fila.Nombre, est: map[string]*estado{}, ahora: time.Now, avisado: map[string]bool{},
-		grupo: append([]config.Origen(nil), cfg.Origenes...), yo: pos}
+		grupo: append([]config.Origen(nil), cfg.Origenes...), yo: pos, ofrecerAlVolver: true}
 	if err = o.cargar(); err != nil {
 		o.est, o.seq, o.bitacora, o.mandato, o.sincronizado = map[string]*estado{}, 0, nil, 0, 0
 	}
@@ -437,6 +437,12 @@ func (o *Origen) rondaRespaldo(v vistazo) {
 		o.anunciar(RolRespaldo, mandato)
 		switch {
 		case igualar:
+			// Solo el que acaba de arrancar ofrece: un primario que cedió
+			// publicó mientras otro ya escribía, y eso se descarta.
+			if o.ofrecerAlVolver {
+				o.ofrecerAlJefe(v.mejor, "sucesion")
+				o.ofrecerAlVolver = false
+			}
 			o.igualarCon(v.mejor, "sucesion")
 		case atrasado:
 			o.PonerseAlDia("sucesion")
@@ -522,6 +528,7 @@ func (o *Origen) asumir(v vistazo, causa string) {
 	o.jefe, o.sinJefe, o.sinTestigos = o.nombre, time.Time{}, time.Time{}
 	o.primario.Store(true)
 	o.suspendido.Store(false)
+	o.ofrecerAlVolver = false
 	err := o.persistir()
 	mandato, seq := o.mandato, o.seq
 	o.mu.Unlock()
@@ -595,7 +602,8 @@ func (o *Origen) igualarCon(idx int, pedido string) bool {
 		l := Linea{Recurso: re.Recurso, Version: re.Version, Hash: re.Hash, Borrado: !re.Existe}
 		var cuerpo []byte
 		if re.Existe {
-			rg, err := protocolo.Pedir(canal, o.cfg.Plazo(), http.MethodGet, "/"+re.Recurso, cab, nil)
+			rg, err := protocolo.Pedir(canal, o.cfg.Plazo(), http.MethodGet, "/"+re.Recurso,
+				map[string]string{protocolo.CabPedidoID: pedido, CabSoloLocal: "si"}, nil)
 			if err != nil {
 				return falla("archivo", err)
 			}

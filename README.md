@@ -34,7 +34,9 @@ escribe `matar borde-2`, `lanzar borde-2`, `borde borde-4` (alta de un borde nue
 suelto se arranca con `go run ./fase2/cmd/origen`, `cmd/borde`, `cmd/directorio`, `cmd/cliente` o `cmd/panel`, cada uno
 con `-config <json>` y `-nombre <nodo>`; los JSON de ejemplo están en `fase2/config*.json`. La red de la exposición en
 Docker, un `docker run` por nodo, se levanta con `docker/expo.sh`; la receta está en
-[docs/fase2/exposicion.md](docs/fase2/exposicion.md).
+[docs/fase2/exposicion.md](docs/fase2/exposicion.md). Lo que se implemente de aquí en adelante, de Rubén y de Samy,
+tiene que funcionar con esos nodos Docker. En esa red también tiene que ser posible partirla: cortar el camino
+entre nodos vivos y repararlo. Apagar un contenedor no es esa partición.
 
 Los documentos de esta fase están en `docs/fase2/`: cada decisión en [decisiones.md](docs/fase2/decisiones.md), el mapa
 del código y las corridas en [codigo.md](docs/fase2/codigo.md), las explicaciones con palabras propias en

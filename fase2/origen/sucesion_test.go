@@ -296,6 +296,11 @@ func (g *grupoPrueba) get(i int, nombre string) *protocolo.Respuesta {
 	return debe(g.t, g.canales[i], http.MethodGet, nombre, protocolo.NuevoPedidoID(), "", nil)
 }
 
+func (g *grupoPrueba) delete(i int, nombre string) *protocolo.Respuesta {
+	g.t.Helper()
+	return debe(g.t, g.canales[i], http.MethodDelete, nombre, protocolo.NuevoPedidoID(), "", nil)
+}
+
 // iguales espera hasta 3 s a que los nodos dados tengan la misma tabla.
 func (g *grupoPrueba) iguales(idx ...int) {
 	g.t.Helper()

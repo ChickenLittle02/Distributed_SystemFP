@@ -224,17 +224,25 @@ func TestCanalRevalidaTrasPutIgualYTrasDelete(t *testing.T) {
 	if r.Estado != 404 || r.Cabeceras.Get(protocolo.CabVersion) != "3" || r.Cabeceras.Get(protocolo.CabResultado) != protocolo.FileDoesntExist {
 		t.Fatalf("revalidar tras DELETE: %+v", r)
 	}
-	// Borrar otra vez, y borrar lo que nunca existió: 404 y una línea.
-	for _, c := range []struct{ nombre, pedido string }{{"a.txt", "d2"}, {"jamas.txt", "d3"}} {
-		r = debe(t, canal, http.MethodDelete, c.nombre, c.pedido, "", nil)
-		if r.Estado != 404 || r.Cabeceras.Get(protocolo.CabResultado) != protocolo.FileDoesntExist {
-			t.Fatalf("DELETE de %s ausente: %+v", c.nombre, r)
-		}
-		ls := lineasDe(historial(t, dir, "origen"), c.pedido)
-		quiero := "responde recurso=" + c.nombre + " resultado=" + protocolo.FileDoesntExist + " metodo=DELETE"
-		if len(ls) != 1 || !strings.HasSuffix(ls[0], quiero) {
-			t.Fatalf("DELETE ausente %s: quería %q, hay %q", c.nombre, quiero, ls)
-		}
+	// Borrar otra vez lo ya borrado: 404 y una línea. No cambia nada.
+	r = debe(t, canal, http.MethodDelete, "a.txt", "d2", "", nil)
+	if r.Estado != 404 || r.Cabeceras.Get(protocolo.CabResultado) != protocolo.FileDoesntExist {
+		t.Fatalf("DELETE de a.txt ya borrado: %+v", r)
+	}
+	ls := lineasDe(historial(t, dir, "origen"), "d2")
+	quiero := "responde recurso=a.txt resultado=" + protocolo.FileDoesntExist + " metodo=DELETE"
+	if len(ls) != 1 || !strings.HasSuffix(ls[0], quiero) {
+		t.Fatalf("DELETE de a.txt ya borrado: quería %q, hay %q", quiero, ls)
+	}
+	// Borrar lo que nunca existió: 404, y el borrado queda anotado para
+	// que una réplica que vuelva no lo resucite.
+	r = debe(t, canal, http.MethodDelete, "jamas.txt", "d3", "", nil)
+	if r.Estado != 404 || r.Cabeceras.Get(protocolo.CabResultado) != protocolo.FileDoesntExist || r.Cabeceras.Get(protocolo.CabVersion) != "1" {
+		t.Fatalf("DELETE de jamas.txt: %+v", r)
+	}
+	r = debe(t, canal, http.MethodGet, "jamas.txt", "g4", "", nil)
+	if r.Estado != 404 || r.Cabeceras.Get(protocolo.CabVersion) != "1" {
+		t.Fatalf("GET de jamas.txt tras el DELETE: %+v", r)
 	}
 }
 

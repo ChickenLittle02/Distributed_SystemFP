@@ -85,18 +85,19 @@ type Origen struct {
 
 	// Grupo `origenes` (sucesion.go). grupo vacío: un primario fijo y un
 	// respaldo que no publica. Lo que sigue lo cubre mu, salvo lo atómico.
-	grupo        []config.Origen
-	yo           int         // posición de este nodo en grupo
-	mandato      int         // el turno de escritor más alto que este nodo vio
-	sincronizado int         // mandato con cuyo escritor coincide este estado
-	jefe         string      // a qué primario sigue este nodo; vacío si no ve ninguno
-	sinJefe      time.Time   // desde cuándo no ve primario; cero si lo ve
-	sinTestigos  time.Time   // desde cuándo el primario no ve a nadie; cero si ve a alguien
-	suspendido   atomic.Bool // primario sin testigos: no publica
-	testigos     Testigos    // nil: sin directorios
-	ronda        sync.Mutex  // una ronda de sucesión a la vez
-	ahora        func() time.Time
-	avisado      map[string]bool // cosas que ya se anotaron una vez (primario inalcanzable, sin testigos)
+	grupo           []config.Origen
+	yo              int         // posición de este nodo en grupo
+	mandato         int         // el turno de escritor más alto que este nodo vio
+	sincronizado    int         // mandato con cuyo escritor coincide este estado
+	jefe            string      // a qué primario sigue este nodo; vacío si no ve ninguno
+	sinJefe         time.Time   // desde cuándo no ve primario; cero si lo ve
+	sinTestigos     time.Time   // desde cuándo el primario no ve a nadie; cero si ve a alguien
+	suspendido      atomic.Bool // primario sin testigos: no publica
+	testigos        Testigos    // nil: sin directorios
+	ronda           sync.Mutex  // una ronda de sucesión a la vez
+	ahora           func() time.Time
+	avisado         map[string]bool // cosas que ya se anotaron una vez (primario inalcanzable, sin testigos)
+	ofrecerAlVolver bool            // arrancó como respaldo: ofrece antes de igualarse; si cedió, no
 }
 
 // Nuevo crea el primario.
@@ -415,7 +416,10 @@ func (o *Origen) leerRespaldo(recurso string) (int, []byte, bool) {
 // El 404 lleva X-Version solo si este nodo sabe que se borró, y en qué
 // versión. Sin X-Version quiere decir «no lo conozco», o que el disco del
 // respaldo no coincide con su hash: eso no prueba un borrado.
-// Si el otro nodo no contesta: no aplica; esta función solo responde.
+// Si este primario no conoce el nombre, lo busca en las réplicas. Si
+// alguna lo tiene, lo adopta y lo sirve. Si ninguna lo tiene, 404.
+// Si el otro nodo no contesta: esa réplica no cuenta; si ninguna
+// contestó con el archivo, 404.
 func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso string) {
 	o.mu.Lock()
 	version, datos, existe := o.leer(recurso)
@@ -434,6 +438,21 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	}
 	o.ponerCabecerasDeGrupo(w)
 
+	if !existe {
+		// Un nombre que este nodo no conoce se busca en las réplicas. Un
+		// borrado que él recuerda no: esa versión manda. X-Solo-Local
+		// corta la búsqueda, para no preguntarse en círculo.
+		if !borrado && r.Header.Get(CabSoloLocal) != "si" && o.recuperarSiFalta(pedido, recurso) {
+			o.mu.Lock()
+			version, datos, existe = o.leer(recurso)
+			e = o.est[recurso]
+			hash = ""
+			if e != nil {
+				hash = hashATexto(e.hash, e.existe)
+			}
+			o.mu.Unlock()
+		}
+	}
 	if !existe {
 		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso), registro.D("resultado", protocolo.FileDoesntExist))
 		w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
@@ -471,8 +490,9 @@ func (o *Origen) get(w http.ResponseWriter, r *http.Request, pedido, recurso str
 // X-Version, X-Bordes-Avisados y X-Respaldo; 413 si el cuerpo pasa el tope;
 // 500 si no se pudo escribir el archivo (nada cambió) o el estado (cambió y
 // se avisó, pero no sobrevive a un reinicio).
-// Si el otro nodo no contesta: el aviso y la réplica lo anotan y la
-// publicación responde igual.
+// Si el otro nodo no contesta: el aviso y la réplica lo anotan. Si todas
+// las réplicas callan, la publicación responde igual (EXP-J08). Si alguna
+// contestó y ninguna guardó la línea, 503.
 func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso string) {
 	cuerpo, err := protocolo.LeerCuerpo(r.Body, maxCuerpo)
 	if err != nil {
@@ -523,6 +543,9 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 	if o.relevado(w, pedido, recurso, replica) {
 		return
 	}
+	if o.exigeReplica(w, pedido, recurso, replica) {
+		return
+	}
 	if err != nil {
 		http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
 		return
@@ -532,19 +555,67 @@ func (o *Origen) put(w http.ResponseWriter, r *http.Request, pedido, recurso str
 
 // delete atiende DELETE /<recurso> en el primario.
 //
-// Entra: el pedido_id y el nombre. Sale: 200 con la versión del borrado, o
-// 404 file_doesnt_exist si no estaba (anota responde y no avisa).
+// Entra: el pedido_id y el nombre. Sale: 200 con la versión del borrado;
+// 404 file_doesnt_exist si ya estaba borrado (anota responde y no avisa);
+// 404 también si nadie tenía el archivo: entonces deja el borrado
+// anotado, para que una réplica que vuelva no lo resucite.
 // Si el otro nodo no contesta: igual que put.
 func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	o.mu.Lock()
 	_, _, existe := o.leer(recurso)
+	e := o.est[recurso]
+	borrado := e != nil && !e.existe
+	o.mu.Unlock()
+	if !existe && !borrado {
+		o.recuperarSiFalta(pedido, recurso)
+	}
+	o.mu.Lock()
+	version, _, existe := o.leer(recurso)
+	e = o.est[recurso]
+	borrado = e != nil && !e.existe
 	if !existe {
+		if borrado {
+			o.mu.Unlock()
+			// Ya estaba borrado: no cambia nada y no avisa a nadie.
+			registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso),
+				registro.D("resultado", protocolo.FileDoesntExist), registro.D("metodo", "DELETE"))
+			w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
+			if version >= 1 {
+				w.Header().Set(protocolo.CabVersion, strconv.Itoa(version))
+			}
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		// Nadie vivo tiene el archivo. Se anota el borrado igual: si no,
+		// al volver la réplica que sí lo tenía, la oferta lo recuperaría.
+		e = &estado{version: 1, existe: false}
+		o.est[recurso] = e
+		linea, err := o.apuntar(recurso)
+		lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
 		o.mu.Unlock()
-		// Mismo historial que un GET de un nombre ausente: no cambia nada y
-		// no avisa a nadie, pero el pedido deja su línea.
-		registro.Registrar(o.nombre, pedido, "responde", registro.D("recurso", recurso),
-			registro.D("resultado", protocolo.FileDoesntExist), registro.D("metodo", "DELETE"))
+		if err != nil {
+			registro.Registrar(o.nombre, pedido, "no_persiste", registro.D("recurso", recurso), registro.D("seq", linea.Seq), registro.D("error", err.Error()))
+		}
+		registro.Registrar(o.nombre, pedido, "publica", registro.D("recurso", recurso), registro.D("version", 1),
+			registro.D("metodo", "DELETE"), registro.D("seq", linea.Seq), registro.D("causa", "sin_copia_viva"))
+		avisados, replica := o.avisarYReplicar(pedido, linea, nil)
+		if cambioIndice {
+			o.avisarYReplicar(pedido, lineaIndice, cuerpoIndice)
+		}
 		w.Header().Set(protocolo.CabResultado, protocolo.FileDoesntExist)
+		w.Header().Set(protocolo.CabVersion, "1")
+		w.Header().Set(protocolo.CabBordes, lista(avisados))
+		w.Header().Set(CabRespaldo, replica)
+		if o.relevado(w, pedido, recurso, replica) {
+			return
+		}
+		if o.exigeReplica(w, pedido, recurso, replica) {
+			return
+		}
+		if err != nil {
+			http.Error(w, "no se pudo guardar el estado", http.StatusInternalServerError)
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -553,11 +624,11 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 		http.Error(w, "no se pudo borrar", http.StatusInternalServerError)
 		return
 	}
-	e := o.est[recurso]
+	e = o.est[recurso]
 	e.version++
 	e.existe = false
 	e.hash = [32]byte{}
-	version := e.version
+	version = e.version
 	linea, err := o.apuntar(recurso)
 	lineaIndice, cuerpoIndice, cambioIndice := o.actualizarIndice()
 	o.mu.Unlock()
@@ -578,6 +649,9 @@ func (o *Origen) delete(w http.ResponseWriter, pedido, recurso string) {
 	w.Header().Set(protocolo.CabBordes, lista(avisados))
 	w.Header().Set(CabRespaldo, replica)
 	if o.relevado(w, pedido, recurso, replica) {
+		return
+	}
+	if o.exigeReplica(w, pedido, recurso, replica) {
 		return
 	}
 	if err != nil {

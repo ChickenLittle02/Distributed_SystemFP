@@ -6,6 +6,8 @@
 # de los binarios de siempre. El historial de cada nodo se ve con
 # `docker logs <nodo>` y en logs/<nodo>.log. Receta: docs/fase2/exposicion.md.
 # Un docker run arranca un solo proceso. No hay compose.
+# iptables está en la imagen para EXP-J16: con NET_ADMIN el guion
+# corta el camino entre nodos vivos. El proceso de la caché no lo usa.
 # El proceso escucha en 0.0.0.0 y el puerto de la configuración
 # (P20_ESCUCHA), para que docker -p alcance el socket. Quien marca a
 # otro nodo usa la IP literal de la configuración. La caché no resuelve nombres.
@@ -25,7 +27,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/origen ./fase2/cmd/origen \
  && CGO_ENABLED=0 GOOS=linux go build -o /out/panel ./fase2/cmd/panel
 
 FROM alpine:3.20
-RUN mkdir -p /app/contenido /app/logs /app/volumen /app/fase2
+RUN apk add --no-cache iptables \
+ && mkdir -p /app/contenido /app/logs /app/volumen /app/fase2
 COPY --from=build /out/origen /out/borde /out/directorio /out/cliente /out/panel /usr/local/bin/
 COPY fase2/config.json fase2/config.docker.json fase2/config.docker.expo.json /app/fase2/
 COPY docker/entrada.sh /entrada.sh

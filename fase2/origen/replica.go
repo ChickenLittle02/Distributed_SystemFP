@@ -13,6 +13,10 @@
 //	Respaldo → primario  GET /_bitacora  con X-Desde = su aplicado_hasta.
 //	                     Al arrancar, y cuando una línea llega con un hueco.
 //	                     Un intento; si el primario calla, atiende con lo cargado.
+//	                     Un DELETE de esa cola se aplica aunque este nodo
+//	                     todavía tenga el archivo con la misma versión o
+//	                     una más alta: si no, al volver a escribir el
+//	                     archivo reaparece.
 //
 // El respaldo sirve GET con el mismo contrato que el primario (200, 304,
 // 404): es a quien le pide el nodo pegado al origen cuando el primario no
@@ -86,7 +90,8 @@ type respuestaBitacora struct {
 }
 
 // CanalHandler es el manejador del canal (transporte): el mismo GET, PUT y
-// DELETE que Handler, más las dos rutas internas de la réplica.
+// DELETE que Handler, más las rutas internas de la réplica y la oferta
+// del que vuelve (`/_ofrecer/`).
 //
 // Entra: nada. Sale: el Handler del canal.
 // Si el otro nodo no contesta: no aplica; este método solo elige la ruta.
@@ -100,6 +105,8 @@ func (o *Origen) CanalHandler() http.Handler {
 			o.darBitacora(w, r)
 		case r.URL.Path == RutaEstado:
 			o.darEstado(w, r)
+		case strings.HasPrefix(r.URL.Path, RutaOfrecer):
+			o.recibirOferta(w, r)
 		default:
 			o.servir(w, r)
 		}
@@ -301,10 +308,24 @@ func (o *Origen) recibirLinea(w http.ResponseWriter, r *http.Request) {
 }
 
 // aplicar deja en disco y en la tabla lo que dice una línea. Quien llama
-// tiene el cerrojo. Una línea con versión menor o igual que la local no
-// toca nada: ya se aplicó un estado igual o más nuevo (por la puesta al día).
+// tiene el cerrojo. Un PUT con versión menor o igual que la local no
+// toca nada: ya se aplicó un estado igual o más nuevo (por la puesta al
+// día). Un DELETE sí se aplica si este nodo todavía tiene el archivo:
+// el escritor de ahora mandó borrar ese nombre, aunque el número coincida
+// o sea menor (el DELETE sin copia viva deja versión 1). Si este nodo ya
+// lo tiene borrado con versión igual o mayor, no cambia nada.
+//
+// Entra: la línea y el cuerpo (vacío si se borró). Sale: el error de disco.
+// Si el otro nodo no contesta: no aplica; esta función no llama a nadie.
 func (o *Origen) aplicar(l Linea, cuerpo []byte) error {
-	if e := o.est[l.Recurso]; e != nil && e.version >= l.Version {
+	e := o.est[l.Recurso]
+	if l.Borrado {
+		if e != nil && !e.existe && e.version >= l.Version {
+			return nil
+		}
+		return o.imponer(l, cuerpo)
+	}
+	if e != nil && e.version >= l.Version {
 		return nil
 	}
 	return o.imponer(l, cuerpo)
@@ -369,8 +390,9 @@ func (o *Origen) darBitacora(w http.ResponseWriter, r *http.Request) {
 // que ya tenía. Si falla un archivo, aplica los anteriores y no avanza el
 // cursor: la próxima puesta al día vuelve a pedir desde el mismo punto.
 // De cada nombre se aplica solo su última línea de la cola, así que un
-// archivo que nadie tocó no viaja. Solo corre una a la vez; si llega otro
-// hueco mientras corre, da otra pasada al terminar.
+// archivo que nadie tocó no viaja. Un DELETE de esa cola borra el
+// archivo aunque la versión local no sea menor. Solo corre una a la
+// vez; si llega otro hueco mientras corre, da otra pasada al terminar.
 func (o *Origen) PonerseAlDia(pedido string) {
 	if o.primario.Load() {
 		return
@@ -426,7 +448,7 @@ func (o *Origen) unaPasada(pedido string) {
 		l := ultima[nombre]
 		var cuerpo []byte
 		if !l.Borrado {
-			rg, err := protocolo.Pedir(primario, o.cfg.Plazo(), http.MethodGet, "/"+nombre, map[string]string{protocolo.CabPedidoID: pedido}, nil)
+			rg, err := protocolo.Pedir(primario, o.cfg.Plazo(), http.MethodGet, "/"+nombre, map[string]string{protocolo.CabPedidoID: pedido, CabSoloLocal: "si"}, nil)
 			if err != nil {
 				registro.Registrar(o.nombre, pedido, "pide_bitacora", registro.D("desde", desde), registro.D("recurso", nombre), registro.D("resultado", "sin_respuesta"))
 				return
