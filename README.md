@@ -1,9 +1,164 @@
 # Distributed_SystemFP
-Proyecto Final de la asignatura Sistemas Distribuidos
 
-Equipo: Rubén Martínez Rojas (C411) y Samy R. Sosa Justiz (C412). Tema P20 del catálogo.
+Proyecto final de Sistemas Distribuidos. Tema **P20 — Caché de contenido en el borde y red de distribución**.
 
-La información del proyecto para esta primera entrega del 1ro de diciembre está en [informe-fase1.pdf](informe-fase1.pdf).
+Equipo: Rubén Martínez Rojas (C411) y Samy R. Sosa Justiz (C412).
+
+La arquitectura actual, ya sin Ray, está en [informe-arquitectura.pdf](informe-arquitectura.pdf). El prototipo de la primera entrega está en [informe-fase1.pdf](informe-fase1.pdf). El enunciado del tema es [P20](https://matcom.github.io/distributed-systems-2026/es/projects/p20-edge-cache/).
+
+Este README describe el sistema que hay ahora en `main`: la red de la exposición, con tres orígenes, una intermedia, tres bordes, tres directorios y la página.
+
+## Qué es el sistema
+
+El **origen** guarda los archivos de verdad y es dueño de la versión: un número que sube cada vez que el archivo cambia. Hay tres orígenes. Uno escribe: acepta crear, cambiar o borrar. Los otros dos son copias de respaldo. Reciben cada cambio cuando contestan, pueden entregar un archivo si hace falta, y publican solo cuando asumen el papel de escritor.
+
+El **borde** es la caché cercana a quien pide. Hay tres, uno por ciudad. Una **ciudad** es un grupo de máquinas en la misma red pequeña.
+
+La **intermedia** es otra caché, en el medio. Los tres bordes le piden a ella, y ella pide al origen. Si las tres ciudades piden el mismo archivo, el origen lo entrega una sola vez.
+
+El **directorio** sabe quién está vivo y en qué dirección. También contesta el nombre de la red, `cdn.ejemplo.com`. Ese servicio de nombres es el DNS. Hay tres directorios.
+
+El **lector** pide un archivo. Solo conoce `cdn.ejemplo.com`. Pregunta el nombre, recibe direcciones de bordes vivos y pide a la primera. Si esa no contesta o no entrega, prueba la siguiente. No habla con el origen.
+
+**Quien publica** crea, cambia o borra un archivo. Habla solo con el origen que escribe.
+
+**Quien opera** mira la red: qué hay guardado, quién está vivo y qué pasó con un pedido. Para eso está la página de la exposición. La página no guarda archivos y ningún pedido del lector pasa por ella.
+
+Cada máquina anota lo que hizo en su **historial**. Un **pedido** se puede seguir de una máquina a otra con el `pedido_id`.
+
+## Qué se puede pedir
+
+El lector pide un archivo por su nombre. También puede pedir la lista, `indice.txt`. Esa lista es un archivo más: pasa por la caché y se avisa igual cuando cambia.
+
+Quien publica crea o reemplaza un archivo, o lo borra. En los dos casos la versión sube en uno. El borde rechaza esas dos operaciones.
+
+Al pedir un archivo, la respuesta termina de una de estas cinco maneras: `hit`, `miss`, `sirve_obsoleta`, `file_doesnt_exist` o `rechaza`. El significado de cada una está en [docs/contrato.md](docs/contrato.md).
+
+## Qué promete
+
+Si el borde entrega una copia que todavía está al día, el origen no ve ese pedido.
+
+Una copia se considera al día durante 30 segundos, más un poco de azar de hasta 3 segundos. Pasado ese tiempo, el borde pregunta antes de entregarla.
+
+Si el origen avisa que un archivo cambió, el borde marca la copia y deja de darla. La copia vieja no vuelve a salir por el camino del contenido vencido.
+
+Si el aviso no llega a un borde, la copia vieja se puede seguir dando solo hasta que venza su tiempo de vida: como mucho 33 segundos. Con la intermedia en el camino, esa espera se suma una vez más.
+
+Si el origen no contesta, el borde puede entregar una copia vencida durante 60 segundos después de vencer (`STALE_LIMIT`). Pasado ese límite, ese borde ya no la entrega.
+
+Publicar lo acepta el origen que en ese momento escribe. Cuando quien publica recibe que el cambio se aceptó, el archivo y su versión ya están en el disco de ese origen.
+
+Si se apagan dos máquinas del servicio, queda al menos una de cada tipo que hace falta. Un origen vivo sigue entregando archivos ya publicados. Si se apagó el que escribe, publicar vuelve cuando otro origen asume, al cabo de unos segundos. Cuando las dos máquinas vuelven, cada una se reintegra sola.
+
+## Qué no promete
+
+El lector no ve siempre la última versión. Mientras la copia está al día, o durante un corte, puede recibir una anterior. Dos bordes pueden dar versiones distintas en ese rato.
+
+El que escribe se elige por el orden de la lista. Basta con un origen vivo.
+
+Los mensajes viajan en claro (`cifrado = false`). Las promesas valen suponiendo que cada mensaje llega de quien dice llegar.
+
+## Arquitectura
+
+La red del servicio tiene diez máquinas. Cada una corre un solo programa. En la exposición cada una es un contenedor de Docker, con su propia dirección. Docker arranca esas cajas. No reparte pedidos ni guarda archivos.
+
+| Pieza | Cuántas | Dirección en la exposición | Programa |
+| --- | --- | --- | --- |
+| Orígenes | 3 | `172.28.0.10`, `.11`, `.12` | `fase2/cmd/origen` |
+| Intermedia | 1 | `172.28.0.20` | `fase2/cmd/borde` |
+| Bordes | 3, uno por ciudad | `172.28.1.21`, `172.28.2.22`, `172.28.3.23` | `fase2/cmd/borde` |
+| Directorios | 3 | `172.28.0.31`, `.32`, `.33` | `fase2/cmd/directorio` |
+
+Fuera de esas diez hay tres programas más: el lector, quien publica, y la página en `172.28.0.40`. Si la página se apaga, la red sigue igual.
+
+```text
+ quien publica                         lectores
+      │                                   │
+      │ PUT / DELETE                      │ GET http://cdn.ejemplo.com/<archivo>
+      ▼                                   ▼
+ origen-1 (escribe) ──copia──► origen-2, origen-3
+      │
+      │ pide / aviso
+      ▼
+ intermedia
+      │
+      ├── borde-1 (ciudad 1)
+      ├── borde-2 (ciudad 2)
+      └── borde-3 (ciudad 3)
+
+ directorio-1, directorio-2, directorio-3
+      ▲ avisos de vida cada 2 s
+      └── DNS: cdn.ejemplo.com → IP de los bordes vivos
+```
+
+Hay tres caminos, y los tres están en el código del proyecto.
+
+1. La puerta de los clientes. El lector le habla al borde y quien publica al origen, con el mismo tipo de mensaje que usa un navegador.
+2. El canal entre máquinas. Borde, intermedia, origen y directorio se hablan por `fase2/transporte`: una conexión a una dirección escrita, un mensaje, una respuesta, un intento y un plazo de 2 segundos.
+3. El DNS. El lector pregunta `cdn.ejemplo.com` a un directorio. El mensaje se arma y se lee a mano.
+
+Si la intermedia no contesta, el borde pide él mismo al origen. Si el origen que escribe no contesta, se prueba otro origen. El aviso de que un archivo cambió va del origen a la intermedia, y de la intermedia a los bordes. Si la intermedia no recibe el aviso, el origen avisa él mismo a cada borde.
+
+Cada máquina avisa a cada directorio, cada 2 segundos, que sigue viva. Una máquina desaparece de la lista cuando pasa 6 segundos sin avisar.
+
+El detalle de cada pieza, de un pedido de punta a punta y de dos fallos a la vez está en [informe-arquitectura.pdf](informe-arquitectura.pdf).
+
+## La página
+
+Se abre en el navegador y tiene seis pantallas.
+
+| Pantalla | Qué enseña |
+| --- | --- |
+| Orígenes | Cada origen: si escribe o copia, el mandato, a quién sigue, y cada archivo con su versión. Desde aquí también se publica o se borra. |
+| Cachés | Cada borde y la intermedia: cada copia, su versión, su tamaño y si está al día, vencida, marcada o ausente. |
+| Directorios | Qué máquinas da por vivas cada directorio, con su papel y su dirección. |
+| Lector | Pide un archivo por el nombre de la red y enseña el archivo, qué pasó y quién lo entregó. |
+| Historial | Las líneas de todas las máquinas. Con un `pedido_id`, el recorrido de punta a punta. |
+| Nodos | El mandato para dar de alta un borde, si ese borde ya avisa que está vivo, y si la intermedia está viva. |
+
+Mirar orígenes, cachés y directorios es una lectura: no baja archivos y no cuenta como pedido del lector.
+
+## Cómo correr la fase 2
+
+Go 1.22 o superior, sin bibliotecas externas. Desde la raíz del repositorio:
+
+```text
+go test ./fase2/... -race            # todas las pruebas (unos 4 minutos; lanza procesos de verdad)
+go run ./fase2/cmd/expo              # la red entera en esta máquina, con la página en http://127.0.0.1:8080
+go run ./fase2/cmd/dosfallos         # mata cada par de tipos de nodo y comprueba que la red sigue y se recupera
+go run ./fase2/cmd/demo              # la demostración con fallos, leyendo por el nombre de la CDN (necesita dos IP locales)
+```
+
+`cmd/expo` levanta tres directorios, tres orígenes, la intermedia, tres bordes y la página. En su terminal se escribe `matar borde-2`, `lanzar borde-2`, `borde borde-4` (alta de un borde nuevo), `nodos` o `salir`.
+
+Un nodo suelto se arranca con `go run ./fase2/cmd/origen`, `cmd/borde`, `cmd/directorio`, `cmd/cliente` o `cmd/panel`, cada uno con `-config <json>` y `-nombre <nodo>`. Los JSON de ejemplo están en `fase2/config*.json`.
+
+### La red de la exposición en Docker
+
+Un `docker run` por nodo. No hay compose. La receta completa está en [docs/fase2/exposicion.md](docs/fase2/exposicion.md).
+
+```text
+docker/expo.sh imagen              # docker build -t p20:expo .
+docker/expo.sh levantar            # crea la red p20 y arranca los once nodos
+docker/expo.sh estado              # qué contenedores hay y en qué estado
+docker/expo.sh logs borde-1        # docker logs -f borde-1
+docker/expo.sh parar borde-2       # docker stop: el nodo deja de latir
+docker/expo.sh arrancar borde-2    # docker start: vuelve con su IP
+docker/expo.sh alta borde-8 172.28.1.28
+docker/expo.sh ciudad 4
+docker/expo.sh lector 1 uno.txt
+docker/expo.sh partir borde-origen borde-1
+docker/expo.sh partir ciudad 1
+docker/expo.sh partir lados
+docker/expo.sh reparar
+docker/expo.sh bajar
+```
+
+La página queda en `http://localhost:8080`. La configuración de esa red es `fase2/config.docker.expo.json`: TTL de 30 s, `STALE_LIMIT` de 60 s, capacidad de 160 bytes, jerarquía, salto al origen, tres orígenes y tres directorios.
+
+Partir la red corta el camino entre nodos vivos y se puede reparar. Apagar un contenedor es otra cosa: mata el programa.
+
+Si Windscribe u otro cortafuegos impide que esta máquina alcance `172.28.0.0/16`, `docker/p20-lan.sh` deja pasar esa red. Para abrir `http://cdn.ejemplo.com/<archivo>` en el navegador de esta máquina, los pasos están en la sección 6 de [docs/fase2/exposicion.md](docs/fase2/exposicion.md).
 
 ## Cómo correr la fase 1 (prototipo con Ray)
 
@@ -15,503 +170,28 @@ python3 -m fase1.escenarios todos      # TTL, LRU, selector, invalidación, avis
 python3 -m fase1.checklist             # los diez comportamientos comprobados en logs/ (~40 s)
 ```
 
-Cada nodo deja su historial en `logs/<nodo>.log` con el formato de [Registro de operaciones](#registro-de-operaciones);
-`grep "pedido=<id>" logs/*.log` reconstruye un pedido. El TTL provisional es 30 s y `STALE_LIMIT` es 60 s. Una corrida corta los acorta con `P20_TTL=3 P20_STALE_LIMIT=4`.
-
-## Cómo correr la fase 2 (sistema nativo en Go)
-
-Go 1.22 o superior, sin bibliotecas externas. Desde la raíz del repositorio:
-
-```text
-go test ./fase2/... -race            # todas las pruebas (unos 4 minutos; lanza procesos de verdad)
-go run ./fase2/cmd/expo              # la red entera en esta máquina, con la página en http://127.0.0.1:8080
-go run ./fase2/cmd/dosfallos         # mata cada par de tipos de nodo y comprueba que la red sigue y se recupera
-go run ./fase2/cmd/demo              # la demostración con fallos, leyendo por el nombre de la CDN (necesita dos IP locales)
-```
-
-`cmd/expo` levanta tres directorios, tres orígenes, la intermedia, tres bordes y la página. En su terminal se
-escribe `matar borde-2`, `lanzar borde-2`, `borde borde-4` (alta de un borde nuevo), `nodos` o `salir`. Un nodo
-suelto se arranca con `go run ./fase2/cmd/origen`, `cmd/borde`, `cmd/directorio`, `cmd/cliente` o `cmd/panel`, cada uno
-con `-config <json>` y `-nombre <nodo>`; los JSON de ejemplo están en `fase2/config*.json`. La red de la exposición en
-Docker, un `docker run` por nodo, se levanta con `docker/expo.sh`; la receta está en
-[docs/fase2/exposicion.md](docs/fase2/exposicion.md). Lo que se implemente de aquí en adelante, de Rubén y de Samy,
-tiene que funcionar con esos nodos Docker. En esa red también tiene que ser posible partirla: cortar el camino
-entre nodos vivos y repararlo. Apagar un contenedor no es esa partición.
-
-Los documentos de esta fase están en `docs/fase2/`: cada decisión en [decisiones.md](docs/fase2/decisiones.md), el mapa
-del código y las corridas en [codigo.md](docs/fase2/codigo.md), las explicaciones con palabras propias en
-[explicaciones.md](docs/fase2/explicaciones.md) y el diseño en [diseno-nativo.md](docs/fase2/diseno-nativo.md).
-
-## Dónde está cada cosa de la fase 1
-
-Dónde está cada cosa: el tablero de tareas es [schedule.md](schedule.md); lo visible desde fuera,
-[docs/contrato.md](docs/contrato.md); los procesos y qué pone Ray, [docs/diagrama.md](docs/diagrama.md) y
-[docs/mapa-ray.md](docs/mapa-ray.md); el experimento de partición, [docs/experimento-fase1.md](docs/experimento-fase1.md);
-las cinco respuestas de la fase, [docs/salida-fase1.md](docs/salida-fase1.md); cada decisión de diseño,
-[docs/decisiones.md](docs/decisiones.md); el mapa del código, [docs/codigo.md](docs/codigo.md). La declaración de
-uso de asistentes de IA está en [ai_use.md](ai_use.md).
-
-El texto que sigue es el enunciado ampliado del proyecto.
-
-# Caché de contenido en el borde y red de distribución
-
-## Descripción
-
-Las cachés reducen la distancia entre el contenido y los clientes, mejorando los tiempos de respuesta y reduciendo la carga sobre el origen. Sin embargo, la distribución de copias introduce el problema de la **consistencia y obsolescencia del contenido**.
-
-Un nodo de borde puede continuar siendo accesible para los clientes incluso cuando ha perdido la comunicación con el origen. Del mismo modo, una operación de invalidación puede retrasarse, fallar o no llegar a todos los nodos de la red.
-
-Este proyecto propone construir un sistema distribuido de distribución de contenido compuesto por un **origen**, varias **cachés de borde** y **clientes**, incorporando lógica para seleccionar la fuente adecuada y gestionar diferentes situaciones de disponibilidad y consistencia.
-
----
-
-## Objetivo general
-
-Construir un sistema de distribución de contenido con un origen y múltiples cachés de borde, implementando mecanismos para:
-
-* Seleccionar el borde o fuente más apropiada según una política definida.
-* Gestionar aciertos y fallos de caché.
-* Aplicar políticas de expulsión de contenido.
-* Controlar la expiración y las versiones del contenido.
-* Obtener contenido desde el origen cuando sea necesario.
-* Realizar operaciones de invalidación y revalidación.
-* Detectar y tratar fallos de nodos de borde.
-* Definir el comportamiento ante contenido obsoleto durante particiones de red.
-* Establecer explícitamente bajo qué condiciones se permite servir una copia obsoleta.
-
----
-
-## Arquitectura general
-
-El sistema estará compuesto por tres tipos principales de componentes:
-
-```text
-                       ┌─────────────────┐
-                       │     ORIGEN      │
-                       │                 │
-                       │ Contenido       │
-                       │ Versiones       │
-                       └────────┬────────┘
-                                │
-                 ┌──────────────┼──────────────┐
-                 │              │              │
-                 ▼              ▼              ▼
-        ┌────────────────┐ ┌────────────────┐ ┌────────────────┐
-        │  CACHE BORDE 1 │ │  CACHE BORDE 2 │ │  CACHE BORDE N │
-        │                │ │                │ │                │
-        │ Contenido      │ │ Contenido      │ │ Contenido      │
-        │ Versiones      │ │ Versiones      │ │ Versiones      │
-        │ Expiración     │ │ Expiración     │ │ Expiración     │
-        └───────┬────────┘ └───────┬────────┘ └───────┬────────┘
-                │                  │                  │
-                └──────────────────┼──────────────────┘
-                                   │
-                              ┌────▼─────┐
-                              │ CLIENTES │
-                              └──────────┘
-```
-
-El cliente solicitará un recurso al sistema. La lógica de selección determinará qué nodo de borde o fuente debe atender la solicitud.
-
-Si el recurso se encuentra disponible y es válido en la caché seleccionada, se devolverá directamente desde el borde.
-
-Si no está disponible, ha expirado o no cumple las condiciones de consistencia establecidas, el sistema deberá determinar si puede obtenerlo desde otro borde o directamente desde el origen.
-
----
-
-## Funcionalidades y alcance
-
-### 1. Origen de contenido y cachés de borde
-
-El sistema contará con:
-
-* Un nodo de origen que mantiene la versión considerada como referencia del contenido.
-* Múltiples nodos de borde capaces de almacenar copias.
-* Clientes que solicitan contenido a través de la red de distribución.
-
-Cada copia almacenada deberá mantener información suficiente para determinar su estado, como:
-
-* Identificador del recurso.
-* Versión del contenido.
-* Instante de creación o actualización.
-* Tiempo de expiración.
-* Estado de validez.
-* Información necesaria para revalidación.
-
----
-
-### 2. Selección de fuente
-
-Ante una solicitud, el sistema deberá seleccionar la fuente apropiada de acuerdo con una política definida.
-
-La política podrá considerar factores como:
-
-* Disponibilidad del nodo.
-* Existencia del recurso en caché.
-* Frescura del contenido.
-* Versión disponible.
-* Distancia o latencia.
-* Estado de conectividad con el origen.
-* Posibilidad de utilizar contenido obsoleto.
-
-El objetivo es que la selección de fuente sea una política explícita y configurable, no una decisión implícita del sistema.
-
----
-
-### 3. Aciertos y fallos de caché
-
-El sistema deberá distinguir entre:
-
-#### Cache Hit
-
-El recurso solicitado está disponible en la caché seleccionada y cumple las condiciones necesarias para ser servido.
-
-```text
-Cliente
-   │
-   ▼
-Borde
-   │
-   ├── Recurso válido ──► HIT ──► Cliente
-   │
-```
-
-#### Cache Miss
-
-El recurso no está disponible en la caché seleccionada o no puede utilizarse.
-
-```text
-Cliente
-   │
-   ▼
-Borde
-   │
-   ├── Recurso no disponible ──► MISS
-   │
-   ▼
-Otra fuente / Origen
-```
-
-Se deberán registrar los aciertos y fallos para permitir evaluar el comportamiento del sistema. El formato, las operaciones que se anotan y dónde se guarda ese historial están descritos en [Registro de operaciones](#registro-de-operaciones).
-
----
-
-## 4. Políticas de expulsión
-
-Cuando una caché alcance su capacidad máxima deberá decidir qué elementos eliminar.
-
-Se podrá implementar y comparar una o varias políticas de expulsión, por ejemplo:
-
-* **LRU (Least Recently Used)**.
-* **FIFO (First In, First Out)**.
-* Otra política definida para el proyecto.
-
-La política deberá determinar qué contenido se elimina cuando sea necesario liberar espacio.
-
----
-
-## 5. Expiración y versiones
-
-Cada recurso deberá asociarse con una versión.
-
-Por ejemplo:
-
-```text
-Recurso: documento.pdf
-
-Origen:
-    versión = 5
-
-Borde 1:
-    versión = 5
-
-Borde 2:
-    versión = 4
-
-Borde 3:
-    versión = 5
-```
-
-Una solicitud deberá poder determinar si una copia almacenada sigue siendo válida.
-
-La expiración podrá representarse mediante un tiempo de vida (**TTL**) o mediante otro mecanismo definido por el sistema.
-
-Una copia puede encontrarse en estados como:
-
-```text
-┌──────────────┐
-│     FRESCA   │
-└──────┬───────┘
-       │
-       │ Expiración
-       ▼
-┌──────────────┐
-│   OBSOLETA   │
-└──────┬───────┘
-       │
-       │ Revalidación
-       ▼
-┌──────────────┐
-│  ACTUALIZADA │
-└──────────────┘
-```
-
----
-
-## 6. Obtención desde el origen
-
-Cuando un borde no pueda satisfacer una solicitud, podrá obtener el contenido desde el origen.
-
-El flujo básico será:
-
-```text
-Cliente
-   │
-   ▼
-Borde
-   │
-   │ MISS
-   ▼
-Origen
-   │
-   │ Contenido
-   ▼
-Borde
-   │
-   │ Actualización de caché
-   ▼
-Cliente
-```
-
-El nuevo contenido podrá almacenarse en la caché para atender futuras solicitudes.
-
----
-
-## 7. Invalidación y revalidación
-
-El sistema deberá contemplar mecanismos para actualizar o invalidar copias distribuidas.
-
-### Invalidación
-
-Una operación de invalidación indica que una copia almacenada ya no debe considerarse válida.
-
-```text
-Origen
-   │
-   │ INVALIDATE
-   ├──────────────► Borde 1
-   ├──────────────► Borde 2
-   └──────────────► Borde N
-```
-
-La invalidación puede:
-
-* Llegar correctamente.
-* Retrasarse.
-* Perderse.
-* Llegar solamente a algunos nodos.
-
-El sistema deberá contemplar estas situaciones.
-
-### Revalidación
-
-Cuando un borde dispone de una copia potencialmente obsoleta, podrá consultar al origen para determinar si existe una versión más reciente.
-
-```text
-Borde
-  │
-  │ ¿Versión actual?
-  ▼
-Origen
-  │
-  ├── Sí ──► Mantener copia
-  │
-  └── No ──► Descargar nueva versión
-```
-
----
-
-## 8. Tratamiento de fallos de nodos de borde
-
-Un nodo de borde puede:
-
-* Dejar de responder.
-* Perder temporalmente la conexión con el origen.
-* Mantener conexión con algunos nodos pero no con otros.
-* Contener una versión antigua del contenido.
-
-El sistema deberá detectar o manejar estas situaciones y evitar depender exclusivamente de un único nodo de borde.
-
-Ejemplo:
-
-```text
-              ┌──────────┐
-              │  ORIGEN  │
-              └────┬─────┘
-                   │
-          ┌────────┼────────┐
-          │        │        │
-          ▼        ▼        ▼
-       Borde 1  Borde 2  Borde 3
-          │        X        │
-          │      FALLA      │
-          │                 │
-          └───────┬─────────┘
-                  │
-               Cliente
-```
-
-Si un nodo no está disponible, la política de selección deberá determinar si se utiliza otro borde o el origen.
-
----
-
-# 9. Contenido obsoleto durante particiones
-
-Uno de los problemas centrales del proyecto será determinar qué hacer cuando un nodo de borde puede atender a los clientes, pero no puede comunicarse con el origen.
-
-Por ejemplo:
-
-```text
-                  ORIGEN
-                    X
-                  /   \
-             PARTITION
-                /       \
-               /         \
-          Borde 1       Cliente
-          versión 4
-```
-
-El origen podría tener:
-
-```text
-versión = 5
-```
-
-mientras que el borde conserva:
-
-```text
-versión = 4
-```
-
-En esta situación, el sistema deberá tener una política explícita para decidir si la versión 4 puede ser servida.
-
----
-
-## 10. Política de contenido obsoleto
-
-El sistema deberá definir una **cota o condición explícita** bajo la cual se permita servir contenido obsoleto.
-
-Una posible política conceptual es:
-
-```text
-Si:
-    origen no disponible
-    Y
-    copia local disponible
-    Y
-    edad de la copia <= STALE_LIMIT
-
-Entonces:
-    permitir servir la copia obsoleta
-
-En otro caso:
-    rechazar la solicitud
-    o utilizar otra fuente disponible
-```
-
-Por ejemplo:
-
-```text
-STALE_LIMIT = 10 minutos
-```
-
-Una copia que lleva 3 minutos obsoleta podría ser servida durante una partición, mientras que una copia que lleva 30 minutos obsoleta no cumpliría la condición.
-
-La condición exacta deberá ser definida e implementada como parte del proyecto.
-
----
-
-# Flujo general de una solicitud
-
-Un flujo posible para una solicitud es:
-
-```text
-                    ┌──────────┐
-                    │ CLIENTE  │
-                    └────┬─────┘
-                         │
-                         ▼
-                 ┌───────────────┐
-                 │ Selección de  │
-                 │    fuente     │
-                 └───────┬───────┘
-                         │
-                         ▼
-                    ┌─────────┐
-                    │  BORDE  │
-                    └────┬────┘
-                         │
-                  ┌──────┴──────┐
-                  │             │
-               ¿Existe?       ¿Existe?
-                  │             │
-                 Sí            No
-                  │             │
-                  ▼             ▼
-             ¿Está fresca?   Buscar fuente
-                  │
-            ┌─────┴─────┐
-            │           │
-           Sí           No
-            │           │
-            ▼           ▼
-          SERVIR    Revalidar /
-                     consultar
-                     origen
-                         │
-                    ┌────┴────┐
-                    │         │
-                 Disponible  No disponible
-                    │         │
-                    ▼         ▼
-                  Actualizar  Evaluar
-                  caché       contenido
-                              obsoleto
-                                  │
-                         ┌────────┴────────┐
-                         │                 │
-                      Permitido         No permitido
-                         │                 │
-                         ▼                 ▼
-                       SERVIR          RECHAZAR
-```
-
----
-
-# Componentes principales
-
-El proyecto podrá organizarse conceptualmente en los siguientes componentes:
-
-| Componente               | Responsabilidad                                     |
-| ------------------------ | --------------------------------------------------- |
-| **Origin**               | Mantener la versión de referencia del contenido     |
-| **Edge Cache**           | Almacenar y servir copias del contenido             |
-| **Client**               | Generar solicitudes de contenido                    |
-| **Source Selector**      | Seleccionar la fuente apropiada                     |
-| **Cache Manager**        | Gestionar hits, misses, expiración y almacenamiento |
-| **Eviction Policy**      | Determinar qué elementos expulsar                   |
-| **Version Manager**      | Controlar versiones y consistencia                  |
-| **Invalidation Manager** | Gestionar invalidaciones                            |
-| **Revalidation Manager** | Comprobar y actualizar copias                       |
-| **Registro**             | Anotar cada operación en una línea de historial     |
-| **Transporte**           | Enviar y recibir mensajes entre nodos               |
-
----
-
-# Registro de operaciones
-
-Origen, bordes, selector y cliente anotan cada operación relevante en un historial de texto. El historial sirve para seguir un pedido de punta a punta y comprobar qué rama de la regla se tomó. No se guarda el contenido del archivo: solo la decisión y los datos que la justifican.
+Esa corrida usa TTL de 30 s y `STALE_LIMIT` de 60 s. Una corrida corta los acorta con `P20_TTL=3 P20_STALE_LIMIT=4`.
+
+## Dónde está cada documento
+
+| Qué | Dónde |
+| --- | --- |
+| Tablero de tareas | [schedule.md](schedule.md) |
+| Arquitectura actual, sin Ray | [informe-arquitectura.pdf](informe-arquitectura.pdf) |
+| Receta de la exposición | [docs/fase2/exposicion.md](docs/fase2/exposicion.md) |
+| Decisiones de la fase 2 | [docs/fase2/decisiones.md](docs/fase2/decisiones.md) |
+| Mapa del código y corridas de la fase 2 | [docs/fase2/codigo.md](docs/fase2/codigo.md) |
+| Diseño nativo | [docs/fase2/diseno-nativo.md](docs/fase2/diseno-nativo.md) |
+| Diagrama de la fase 2 | [docs/fase2/diagrama.md](docs/fase2/diagrama.md) |
+| Explicaciones con palabras propias | [docs/fase2/explicaciones.md](docs/fase2/explicaciones.md) |
+| Lo visible desde fuera al pedir un archivo | [docs/contrato.md](docs/contrato.md) |
+| Informe de la fase 1 | [informe-fase1.pdf](informe-fase1.pdf) |
+| Decisiones, código y diagrama de la fase 1 | [docs/decisiones.md](docs/decisiones.md), [docs/codigo.md](docs/codigo.md), [docs/diagrama.md](docs/diagrama.md) |
+| Uso de asistentes de IA | [ai_use.md](ai_use.md) |
+
+## Registro de operaciones
+
+Origen, bordes, intermedia, directorios, selector y cliente anotan cada operación relevante en un historial de texto. El historial sirve para seguir un pedido de punta a punta y comprobar qué rama de la regla se tomó. No se guarda el contenido del archivo: solo la decisión y los datos que la justifican.
 
 Todas las anotaciones pasan por una única función compartida:
 
@@ -519,38 +199,40 @@ Todas las anotaciones pasan por una única función compartida:
 registrar(nodo, pedido_id, operacion, datos...)
 ```
 
-Nadie escribe el historial por su cuenta. Así el formato es el mismo en todos los programas.
+En la fase 2 esa función es `fase2/registro.Registrar`. Nadie escribe el historial por su cuenta. Así el formato es el mismo en todos los programas.
 
-## Identificador de pedido
+### Identificador de pedido
 
-El cliente crea un `pedido_id` al armar la solicitud y lo incluye en el mensaje. El borde lo copia cuando habla con el origen, y el origen lo copia en su propia línea. Filtrar el historial por ese identificador muestra el recorrido completo del pedido.
+El cliente crea un `pedido_id` al armar la solicitud y lo incluye en el mensaje. El borde lo copia cuando habla con la intermedia o con el origen, y el origen lo copia en su propia línea. Si el lector es un navegador y no manda el identificador, lo crea el borde. Filtrar el historial por ese identificador muestra el recorrido completo del pedido.
 
-## Qué se anota
+### Qué se anota
 
-Cada operación del sistema produce una línea:
+Cada operación del sistema produce una línea. Estas son las que cierran un pedido o una publicación:
 
-| Quién    | Operación                                      | Qué queda escrito                                              |
-| -------- | ---------------------------------------------- | -------------------------------------------------------------- |
-| Cliente  | `solicitud`                                    | Recurso y borde elegido                                        |
-| Cliente  | `respuesta`                                    | Versión recibida y resultado (`hit`, `miss`, `sirve_obsoleta` o `rechaza`) |
-| Borde    | `hit`                                          | Recurso, versión y estado `fresca`                             |
-| Borde    | `miss`                                         | Recurso y causa: `no_esta`, `expirada`, `invalidada` o `supera_limite` |
-| Borde    | `pide_origen`                                  | Recurso y versión local, si había                              |
-| Origen   | `responde`                                     | Recurso y versión entregada                                    |
-| Borde    | `guarda`                                       | Recurso, versión y expiración                                  |
-| Borde    | `expulsion`                                    | Recurso que sale, política y recurso que entra                 |
-| Origen   | `invalidar`                                    | Recurso, versión nueva y bordes avisados                       |
-| Borde    | `invalidacion_recibida` o `invalidacion_perdida` | Recurso                                                      |
-| Borde    | `revalida`                                     | Versión local, versión del origen, y si renovó o bajó otra     |
-| Borde    | `origen_no_responde`                           | Recurso, segundos de obsolescencia y `STALE_LIMIT`             |
-| Borde    | `sirve_obsoleta` o `rechaza`                   | La rama que tomó la regla                                      |
-| Cualquiera | `timeout` o `nodo_caido`                     | A quién se llamó y que no contestó                             |
+| Quién | Operación | Qué queda escrito |
+| --- | --- | --- |
+| Cliente | `solicitud` | Recurso y borde elegido |
+| Cliente | `respuesta` | Versión recibida y resultado (`hit`, `miss`, `sirve_obsoleta`, `rechaza` o `file_doesnt_exist`) |
+| Borde | `hit` | Recurso, versión y estado `fresca` |
+| Borde | `miss` | Recurso y causa: `no_esta`, `expirada`, `invalidada` o `supera_limite` |
+| Borde | `pide_origen` | Recurso y versión local, si había |
+| Origen | `responde` | Recurso y versión entregada |
+| Borde | `guarda` | Recurso, versión y expiración |
+| Borde | `expulsion` | Recurso que sale, política y recurso que entra |
+| Origen | `invalidar` | Recurso, versión nueva y cachés avisadas |
+| Borde | `invalidacion_recibida` o `invalidacion_perdida` | Recurso |
+| Borde | `revalida` | Versión local, versión del origen, y si renovó o bajó otra |
+| Borde | `origen_no_responde` | Recurso, segundos de obsolescencia y `STALE_LIMIT` |
+| Borde | `sirve_obsoleta` o `rechaza` | La rama que tomó la regla |
+| Cualquiera | `timeout` o `nodo_caido` | A quién se llamó y que no contestó |
 
 Un miss también se anota cuando la copia está guardada y no se puede usar: expirada, invalidada o por encima de `STALE_LIMIT`. No solo cuando el archivo falta.
 
 La edad de la copia, la expiración y `STALE_LIMIT` se escriben como datos de la línea. Quien lee el historial no tiene que recalcularlos.
 
-## Formato de una línea
+Otras líneas de la red actual, entre ellas `salta_al_origen`, `aviso_directo`, `publica`, `cambio_de_disco` y los avisos de vida, están descritas en [docs/fase2/codigo.md](docs/fase2/codigo.md).
+
+### Formato de una línea
 
 Cada línea lleva siempre la hora, el nodo, el `pedido_id` y la operación. El resto son los datos de esa operación.
 
@@ -560,7 +242,7 @@ Un primer pedido, resuelto contra el origen:
 12:01:03.120 cliente pedido=7d2 solicitud recurso=apunte.pdf fuente=borde-1
 12:01:03.131 borde-1 pedido=7d2 miss recurso=apunte.pdf causa=no_esta
 12:01:03.140 borde-1 pedido=7d2 pide_origen recurso=apunte.pdf
-12:01:03.155 origen   pedido=7d2 responde recurso=apunte.pdf version=1
+12:01:03.155 origen-1 pedido=7d2 responde recurso=apunte.pdf version=1
 12:01:03.160 borde-1 pedido=7d2 guarda recurso=apunte.pdf version=1 expira=12:01:33
 12:01:04.010 cliente pedido=7d2 respuesta version=1 resultado=miss
 ```
@@ -568,18 +250,23 @@ Un primer pedido, resuelto contra el origen:
 Una copia vencida, con el origen inalcanzable y dentro del límite:
 
 ```text
-12:11:20.004 borde-1 pedido=9af origen_no_responde recurso=apunte.pdf edad_segundos=180 stale_limit=600
+12:11:20.004 borde-1 pedido=9af origen_no_responde recurso=apunte.pdf edad_segundos=40 stale_limit=60
 12:11:20.008 borde-1 pedido=9af sirve_obsoleta recurso=apunte.pdf version=4
 ```
 
-## Dónde se guarda
+### Dónde se guarda
 
 Cada nodo abre un archivo al arrancar y agrega ahí una línea por operación:
 
 ```text
-logs/origen.log
+logs/origen-1.log
+logs/origen-2.log
+logs/origen-3.log
+logs/intermedia.log
 logs/borde-1.log
 logs/borde-2.log
+logs/borde-3.log
+logs/directorio-1.log
 logs/cliente.log
 ```
 
@@ -593,26 +280,18 @@ grep "pedido=7d2" logs/*.log
 
 Los aciertos y los fallos se cuentan a partir de las líneas `hit` y `miss`. Esa cuenta es la que permite decir si la caché está sirviendo de algo.
 
-## Desde el primer paso
+## Transporte y cifrado
 
-El registro existe desde la primera operación que se implemente. El origen, al responder un recurso, ya llama a `registrar`. Cada operación nueva agrega su línea con el mismo formato, sin cambiar los campos fijos: hora, nodo, `pedido_id` y operación.
+La comunicación entre las máquinas del servicio pasa siempre por un único punto de transporte. La lógica de caché, versiones, invalidación, revalidación y registro no abre sockets.
 
----
-
-# Transporte y cifrado
-
-La comunicación entre el origen y los bordes pasa siempre por un único punto de transporte. La lógica de caché, versiones, invalidación, revalidación y registro no abre sockets.
-
-## Qué dejar preparado desde el principio
-
-Origen y bordes se hablan solo con estas dos operaciones:
+Origen, intermedia, bordes y directorios se hablan solo con estas dos operaciones:
 
 ```text
 enviar(destino, mensaje)
 recibir() -> mensaje
 ```
 
-Por encima de esas operaciones el mensaje sigue siendo texto: recurso, versión, `pedido_id` e invalidación. `enviar` y `recibir` usan TCP en claro. Con ese canal se construye y se prueba el resto del sistema.
+Por encima de esas operaciones el mensaje sigue siendo HTTP en claro: recurso, versión, `pedido_id` e invalidación. `enviar` y `recibir` usan TCP. El DNS usa UDP, también desde `fase2/transporte`. Con ese canal se construye y se prueba el resto del sistema.
 
 El cifrado queda apagado en la configuración:
 
@@ -622,3 +301,8 @@ cifrado = false
 
 Con `false`, el transporte abre el socket y escribe el mensaje tal cual.
 
+## El problema que resuelve
+
+Las cachés reducen la distancia entre el contenido y los clientes. La distribución de copias introduce consistencia y obsolescencia: un borde puede seguir atendiendo cuando perdió el camino al origen, y un aviso de invalidación puede retrasarse, perderse o llegar solo a algunos nodos.
+
+El sistema tiene que elegir fuente, distinguir acierto y fallo, expulsar cuando se llena, controlar versión y frescura, invalidar y revalidar, tratar fallos de nodos, y decir bajo qué condición se permite servir una copia obsoleta. Esas decisiones, ya tomadas para el sistema nativo, están juntas en [docs/fase2/decisiones.md](docs/fase2/decisiones.md), entrada del 28 dic «Las decisiones que el README dejó abiertas, juntas (F2-J14)».
